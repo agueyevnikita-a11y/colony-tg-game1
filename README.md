@@ -1,4 +1,10 @@
-# COLONY v1.10.4 Beta
+# COLONY
+
+**[Играть в COLONY в Telegram](https://t.me/colony_city_game_bot?startapp)**
+
+Эту ссылку можно открыть на телефоне или компьютере и переслать другу. Если появится экран «Закрытая бета», введи свой бета-код и нажми «Активировать доступ». После активации доступ сохранится за твоим аккаунтом Telegram.
+
+Войти через браузер можно с [сайта игры](https://colonygame.ru/) по кнопке «Открыть COLONY в Telegram».
 
 Telegram Mini App economic city-builder. v1.1 prepares the existing game for a real Telegram closed test. The core game includes city construction, production, P2P market, seasons, achievements, cosmetics, alliances, megaprojects, research, expeditions, onboarding, Telegram completion notifications, profiles, daily streaks and an in-game inbox.
 
