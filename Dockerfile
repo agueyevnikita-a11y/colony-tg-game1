@@ -1,9 +1,9 @@
-FROM node:22-alpine AS deps
+FROM node:22-alpine3.24 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:22-alpine AS builder
+FROM node:22-alpine3.24 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -12,7 +12,7 @@ ARG NEXT_PUBLIC_BOT_USERNAME
 ENV NEXT_PUBLIC_BOT_USERNAME=$NEXT_PUBLIC_BOT_USERNAME
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:22-alpine3.24 AS runner
 WORKDIR /app
 RUN apk add --no-cache postgresql16-client
 ENV NODE_ENV=production
