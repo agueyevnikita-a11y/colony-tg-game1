@@ -149,6 +149,7 @@ export function SupportContact({ authenticated = false, isAdmin = false }: { aut
   return <div className={styles.contact}>
     <span className={styles.label}>Поддержка и вопросы о персональных данных</span>
     <a className={styles.address} href={`mailto:${SUPPORT_EMAIL}?subject=${SUPPORT_SUBJECT}`}>{SUPPORT_EMAIL}</a>
+    <a className={styles.address} href="/legal" target="_blank" rel="noopener noreferrer">Данные игрока и закрытие аккаунта</a>
     <AccountClosureControls authenticated={authenticated} isAdmin={isAdmin} />
     {authenticated && <div className={styles.proof}>
       <p className={styles.hint}>Код поможет связать письмо с твоим существующим аккаунтом. Он подтверждает доступ к аккаунту и не разрешает удаление или выдачу данных. Отправь его только на почту поддержки.</p>

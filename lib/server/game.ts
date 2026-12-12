@@ -1,4 +1,4 @@
-import { sql } from './db';
+import { sql, type Transaction } from './db';
 import { assertAccountOpen } from './account-closure';
 import { BUILDINGS, HQ_UPGRADES, cityGridSize, type BuildingType } from '@/lib/game/config';
 import { ACHIEVEMENTS, DAILY_QUESTS, WEEKLY_QUESTS } from '@/lib/game/progression';
@@ -19,7 +19,7 @@ import { ensureDailyLogin, getDailyLoginState } from '@/lib/server/daily-login';
 import { ensureWelcomeInbox, getInbox } from '@/lib/server/inbox';
 import { getFeatureFlags } from '@/lib/server/feature-flags';
 import { assertRateLimitTx } from '@/lib/server/rate-limit';
-import { getAccessState, MaintenanceAccessError } from '@/lib/server/access';
+import { BetaAccessError, betaAttemptKey, getAccessState, hasBetaAccess, MaintenanceAccessError, reserveBetaCode } from '@/lib/server/access';
 import { accrueIncome } from '@/lib/server/passive-income';
 import { availableFoundryRecipes, collectableFoundryJobs } from '@/lib/game/foundry';
 import { recipeSchemaReady } from '@/lib/server/production-schema';
@@ -30,97 +30,120 @@ import { referralTelegramId, referralUserId, REFERRAL_QUALIFICATION_HQ } from '@
 import { getReferralProgram } from '@/lib/server/referrals';
 import { getSupplyProjectsState } from '@/lib/server/supply-projects';
 
-export async function ensurePlayer(tg: {
+type PlayerIdentity = {
   id: number;
   first_name: string;
   username?: string;
   language_code?: string;
   allows_write_to_pm?: boolean;
-}, startParam?: string, options: { skipAccessGate?: boolean } = {}) {
-  return sql.begin(async (tx) => {
-    const entryAccess = await getAccessState(tx, null, Number(tg.id));
-    if (entryAccess.blockReason === 'maintenance') throw new MaintenanceAccessError(entryAccess, Number(tg.id));
-    if (process.env.NODE_ENV !== 'development' || process.env.ACCOUNT_ERASURE_SECRET || process.env.ACCOUNT_CLOSURE_DIR) {
-      await assertAccountOpen(tx, Number(tg.id));
+};
+
+async function checkEntry(tx: Transaction, telegramId: number) {
+  const access = await getAccessState(tx, null, telegramId);
+  if (access.blockReason === 'maintenance') throw new MaintenanceAccessError(access, telegramId);
+  if (process.env.NODE_ENV !== 'development' || process.env.ACCOUNT_ERASURE_SECRET || process.env.ACCOUNT_CLOSURE_DIR) {
+    // This also serializes admission and closure for the same signed identity.
+    await assertAccountOpen(tx, telegramId);
+  }
+  return access;
+}
+
+export async function ensurePlayer(tg: PlayerIdentity, startParam?: string) {
+  return sql.begin(async tx => {
+    const access = await checkEntry(tx, tg.id);
+    if (access.blockReason === 'beta_required' && !await hasBetaAccess(tx, tg.id)) {
+      throw new BetaAccessError(access, tg.id);
     }
-
-    const rows = await tx<{ id: string; created_at: Date }[]>`
-      INSERT INTO users (telegram_id, username, first_name, language_code)
-      VALUES (${tg.id}, ${tg.username ?? null}, ${tg.first_name ?? ''}, ${tg.language_code ?? null})
-      ON CONFLICT (telegram_id) DO UPDATE SET
-        username = EXCLUDED.username,
-        first_name = EXCLUDED.first_name,
-        language_code = EXCLUDED.language_code,
-        last_seen_at = now()
-      RETURNING id, created_at
-    `;
-    const user = rows[0];
-    if (!user) throw new Error('Could not create player');
-
-    // Only signed Telegram user data or a verified service update can grant this.
-    if (tg.allows_write_to_pm === true) {
-      await tx`UPDATE users SET bot_write_allowed=true WHERE id=${user.id}`;
-    }
-
-    // Global per-player protection for all authenticated game API calls.
-    await assertRateLimitTx(tx, `global:${user.id}`, 120, 60);
-
-    if (!options.skipAccessGate) {
-      const access = await getAccessState(tx, user.id, Number(tg.id));
-      if (!access.allowed) {
-        if (access.blockReason === 'maintenance') throw new Error(access.maintenance.message);
-        if (access.blockReason === 'beta_required') throw new Error('Нужен доступ к закрытой бете');
-        throw new Error('Доступ временно ограничен');
-      }
-    }
-
-    await tx`
-      INSERT INTO game_states (user_id) VALUES (${user.id})
-      ON CONFLICT (user_id) DO NOTHING
-    `;
-    await ensureProgressionRows(tx, user.id);
-
-    const existingBuildings = await tx<{ count: string }[]>`
-      SELECT count(*)::text AS count FROM buildings WHERE user_id = ${user.id}
-    `;
-    if (Number(existingBuildings[0]?.count ?? 0) === 0) {
-      await tx`
-        INSERT INTO buildings (user_id, type, level, x, y, status)
-        VALUES
-          (${user.id}, 'hq', 1, 2, 2, 'active'),
-          (${user.id}, 'mine', 1, 0, 2, 'active'),
-          (${user.id}, 'solar', 1, 4, 2, 'active'),
-          (${user.id}, 'warehouse', 1, 2, 4, 'active')
-      `;
-    }
-
-    const refUserId = referralUserId(startParam, user.id);
-    const refTelegramId = referralTelegramId(startParam, tg.id);
-    if (refUserId !== null) {
-      await tx`
-        UPDATE users target
-        SET referred_by = ref.id
-        FROM users ref
-        WHERE target.id = ${user.id}
-          AND target.referred_by IS NULL
-          AND ref.id = ${refUserId}
-          AND target.created_at > now() - interval '15 minutes'
-          AND ref.created_at < target.created_at
-      `;
-    } else if (refTelegramId !== null) {
-      await tx`
-        UPDATE users target
-        SET referred_by = ref.id
-        FROM users ref
-        WHERE target.id = ${user.id}
-          AND target.referred_by IS NULL
-          AND ref.telegram_id = ${refTelegramId}
-          AND target.created_at > now() - interval '15 minutes'
-          AND ref.created_at < target.created_at
-      `;
-    }
-    return user.id;
+    return initializePlayer(tx, tg, startParam);
   });
+}
+
+export async function redeemPlayerBeta(tg: PlayerIdentity, startParam: string | undefined, code: string) {
+  return sql.begin(async tx => {
+    await checkEntry(tx, tg.id);
+    if (await hasBetaAccess(tx, tg.id)) return { alreadyGranted: true };
+
+    const key = betaAttemptKey(tg.id);
+    await assertRateLimitTx(tx, key, 10, 600);
+    const hash = await reserveBetaCode(tx, code);
+    // Commit just the attempt counter on invalid, expired or exhausted invitations.
+    if (!hash) return null;
+
+    const userId = await initializePlayer(tx, tg, startParam);
+    await tx`INSERT INTO beta_access(user_id,source,invite_code_hash) VALUES(${userId},'code',${hash})`;
+    await tx`DELETE FROM api_rate_limits WHERE bucket_key=${key}`;
+    return { alreadyGranted: false };
+  });
+}
+
+async function initializePlayer(tx: Transaction, tg: PlayerIdentity, startParam?: string) {
+  const rows = await tx<{ id: string; created_at: Date }[]>`
+    INSERT INTO users (telegram_id, username, first_name, language_code)
+    VALUES (${tg.id}, ${tg.username ?? null}, ${tg.first_name ?? ''}, ${tg.language_code ?? null})
+    ON CONFLICT (telegram_id) DO UPDATE SET
+      username = EXCLUDED.username,
+      first_name = EXCLUDED.first_name,
+      language_code = EXCLUDED.language_code,
+      last_seen_at = now()
+    RETURNING id, created_at
+  `;
+  const user = rows[0];
+  if (!user) throw new Error('Could not create player');
+
+  // Only signed Telegram user data or a verified service update can grant this.
+  if (tg.allows_write_to_pm === true) {
+    await tx`UPDATE users SET bot_write_allowed=true WHERE id=${user.id}`;
+  }
+
+  // Global per-player protection for all authenticated game API calls.
+  await assertRateLimitTx(tx, `global:${user.id}`, 120, 60);
+
+  await tx`
+    INSERT INTO game_states (user_id) VALUES (${user.id})
+    ON CONFLICT (user_id) DO NOTHING
+  `;
+  await ensureProgressionRows(tx, user.id);
+
+  const existingBuildings = await tx<{ count: string }[]>`
+    SELECT count(*)::text AS count FROM buildings WHERE user_id = ${user.id}
+  `;
+  if (Number(existingBuildings[0]?.count ?? 0) === 0) {
+    await tx`
+      INSERT INTO buildings (user_id, type, level, x, y, status)
+      VALUES
+        (${user.id}, 'hq', 1, 2, 2, 'active'),
+        (${user.id}, 'mine', 1, 0, 2, 'active'),
+        (${user.id}, 'solar', 1, 4, 2, 'active'),
+        (${user.id}, 'warehouse', 1, 2, 4, 'active')
+    `;
+  }
+
+  const refUserId = referralUserId(startParam, user.id);
+  const refTelegramId = referralTelegramId(startParam, tg.id);
+  if (refUserId !== null) {
+    await tx`
+      UPDATE users target
+      SET referred_by = ref.id
+      FROM users ref
+      WHERE target.id = ${user.id}
+        AND target.referred_by IS NULL
+        AND ref.id = ${refUserId}
+        AND target.created_at > now() - interval '15 minutes'
+        AND ref.created_at < target.created_at
+    `;
+  } else if (refTelegramId !== null) {
+    await tx`
+      UPDATE users target
+      SET referred_by = ref.id
+      FROM users ref
+      WHERE target.id = ${user.id}
+        AND target.referred_by IS NULL
+        AND ref.telegram_id = ${refTelegramId}
+        AND target.created_at > now() - interval '15 minutes'
+        AND ref.created_at < target.created_at
+    `;
+  }
+  return user.id;
 }
 
 async function ensureNpcContracts(tx: any, userId: string, hqLevel: number, buildings: any[]) {

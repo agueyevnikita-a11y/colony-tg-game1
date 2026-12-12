@@ -170,6 +170,48 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     const expired = await request('/api/session', { method: 'POST', auth: initData(playerId, {}, Math.floor(Date.now() / 1000) - 3601) });
     assert.equal(expired.data.code, 'TELEGRAM_AUTH_EXPIRED');
   });
+  await t.test('a single-use invitation atomically admits one player and no other account', async () => {
+    const ids = [playerId + 100, playerId + 101];
+    const code = crypto.randomBytes(16).toString('hex').toUpperCase();
+    const hash = crypto.createHash('sha256').update(code).digest('hex');
+    const attemptKeys = ids.map(id => 'beta-attempt:' + crypto.createHmac('sha256', botToken).update(`colony-beta-attempt-v1:${id}`).digest('hex'));
+    const players = () => sql`SELECT id,telegram_id FROM users WHERE telegram_id=ANY(${sql.array(ids)}::bigint[])`;
+    const post = (id, path, body = {}) => request(path, { method: 'POST', auth: initData(id), body });
+    assert.equal((await players()).length, 0);
+    const [prior] = await sql`SELECT value FROM system_settings WHERE setting_key='beta_required'`;
+    await sql`INSERT INTO beta_invite_codes(code_hash,max_uses) VALUES(${hash},1)`;
+    try {
+      await sql`UPDATE system_settings SET value='{"enabled":true}'::jsonb WHERE setting_key='beta_required'`;
+      for (const id of ids) {
+        const session = await post(id, '/api/session');
+        assert.equal(session.data.userId, null);
+        assert.equal(session.data.access.blockReason, 'beta_required');
+        assert.equal((await post(id, '/api/beta/redeem', { code: 'INVALID' })).status, 400);
+      }
+      assert.equal((await players()).length, 0);
+      assert.equal((await sql`SELECT bucket_key FROM api_rate_limits WHERE bucket_key=ANY(${sql.array(attemptKeys)}::text[])`).length, 2);
+      const replies = await Promise.all(ids.map(id => post(id, '/api/beta/redeem', { code })));
+      assert.deepEqual(replies.map(r => r.status).sort(), [200, 400]);
+      const winner = ids[replies.findIndex(r => r.status === 200)];
+      const created = await players();
+      assert.equal(created.length, 1);
+      assert.equal(Number(created[0].telegram_id), winner);
+      assert.equal((await post(winner, '/api/beta/redeem', { code })).data.alreadyGranted, true);
+      const session = await post(winner, '/api/session');
+      assert.equal(session.data.userId, created[0].id);
+      assert.equal(session.data.buildings.length, 4);
+      assert.equal((await sql`SELECT uses FROM beta_invite_codes WHERE code_hash=${hash}`)[0].uses, 1);
+      assert.equal((await sql`SELECT user_id FROM beta_access WHERE invite_code_hash=${hash}`)[0].user_id, created[0].id);
+      const remaining = await sql`SELECT bucket_key FROM api_rate_limits WHERE bucket_key=ANY(${sql.array(attemptKeys)}::text[])`;
+      assert.deepEqual(remaining.map(r => r.bucket_key), [attemptKeys[ids.findIndex(id => id !== winner)]]);
+    } finally {
+      await sql`UPDATE system_settings SET value=${sql.json(prior.value)} WHERE setting_key='beta_required'`;
+      const keys = [...attemptKeys, ...(await players()).map(u => `global:${u.id}`)];
+      await sql`DELETE FROM api_rate_limits WHERE bucket_key=ANY(${sql.array(keys)}::text[])`;
+      await sql`DELETE FROM users WHERE telegram_id=ANY(${sql.array(ids)}::bigint[])`;
+      await sql`DELETE FROM beta_invite_codes WHERE code_hash=${hash}`;
+    }
+  });
   await t.test('first signed session creates a playable colony and keeps repeated sessions stable', async () => {
     const first = await request('/api/session', { method: 'POST', auth: initData(playerId) });
     assert.equal(first.status, 200, JSON.stringify(first.data));

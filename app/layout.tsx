@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import Script from 'next/script';
 import { LocalDevPanel } from '@/components/LocalDevPanel';
 import './globals.css';
 import './local-dev.css';
@@ -21,7 +20,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ru">
       <body>
-        {!localSandbox && <Script id="telegram-sdk" src="https://telegram.org/js/telegram-web-app.js?63" strategy="afterInteractive" />}
         {localSandbox && <LocalDevPanel />}
         {children}
       </body>

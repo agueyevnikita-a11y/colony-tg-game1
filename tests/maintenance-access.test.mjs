@@ -19,6 +19,10 @@ function sql(strings, ...values) {
     { setting_key: 'maintenance', value: state.db.maintenance },
     { setting_key: 'beta_required', value: { enabled: state.db.betaRequired } },
   ]);
+  if (text.startsWith('SELECT 1 FROM users u JOIN beta_access b')) {
+    const user = state.db.users.find(row => row.telegram_id === values[0]);
+    return Promise.resolve(state.db.betaAccess.filter(row => row.user_id === user?.id));
+  }
   if (text.startsWith('SELECT granted_at,source FROM beta_access')) return Promise.resolve(state.db.betaAccess.filter(row => row.user_id === values[0]));
   if (text.startsWith('INSERT INTO users (telegram_id, username, first_name, language_code)')) {
     let user = state.db.users.find(row => row.telegram_id === values[0]);
@@ -35,7 +39,11 @@ function sql(strings, ...values) {
   }
   if (text.startsWith('INSERT INTO api_rate_limits')) {
     state.db.rateLimits.push(values[0]);
-    return Promise.resolve([{ request_count: 1, retry_after: 60 }]);
+    return Promise.resolve([{ request_count: state.db.rateLimits.filter(key => key === values[0]).length, retry_after: 60 }]);
+  }
+  if (text === 'DELETE FROM api_rate_limits WHERE bucket_key=?') {
+    state.db.rateLimits = state.db.rateLimits.filter(key => key !== values[0]);
+    return Promise.resolve([]);
   }
   if (text.startsWith('INSERT INTO game_states')) {
     if (!state.db.gameStates.some(row => row.user_id === values[0])) state.db.gameStates.push({ user_id: values[0] });
@@ -48,15 +56,17 @@ function sql(strings, ...values) {
     for (const type of ['hq', 'mine', 'solar', 'warehouse']) state.db.buildings.push({ user_id: values[0], type });
     return Promise.resolve([]);
   }
-  if (text.startsWith('SELECT user_id FROM beta_access')) return Promise.resolve(state.db.betaAccess.filter(row => row.user_id === values[0]));
-  if (text.startsWith('SELECT * FROM beta_invite_codes')) return Promise.resolve(state.db.invites.filter(row => row.code_hash === values[0] && row.active));
-  if (text.startsWith('INSERT INTO beta_access')) {
-    if (state.db.betaAccess.some(row => row.user_id === values[0])) return Promise.resolve([]);
-    state.db.betaAccess.push({ user_id: values[0], source: 'code', granted_at: new Date(), invite_code_hash: values[1] });
-    return Promise.resolve([{ user_id: values[0] }]);
-  }
   if (text.startsWith('UPDATE beta_invite_codes SET uses=uses+1')) {
-    state.db.invites.find(row => row.code_hash === values[0]).uses++;
+    const invite = state.db.invites.find(row => row.code_hash === values[0] && row.active && row.uses < row.max_uses
+      && (!row.expires_at || row.expires_at.getTime() > Date.now()));
+    if (!invite) return Promise.resolve([]);
+    invite.uses++;
+    return Promise.resolve([{ code_hash: invite.code_hash }]);
+  }
+  if (text.startsWith('INSERT INTO beta_access')) {
+    if (state.db.rejectGrant) throw new Error('simulated grant failure');
+    if (state.db.betaAccess.some(row => row.user_id === values[0])) throw new Error('duplicate grant');
+    state.db.betaAccess.push({ user_id: values[0], source: 'code', granted_at: new Date(), invite_code_hash: values[1] });
     return Promise.resolve([]);
   }
   if (text.startsWith('UPDATE users SET colony_name=')) {
@@ -84,7 +94,7 @@ const shared = asModule(`
   export function recordProgressEvent() { throw new Error('Unexpected progression call'); }
   export function unlockAchievements() { throw new Error('Unexpected achievement call'); }
   // This suite isolates maintenance; durable closure has its own PG/FS suite.
-  export async function assertAccountOpen() {}
+  export async function assertAccountOpen() { if (context.state.db.closed) throw new AccountClosedError('Closed'); }
   export class AccountClosedError extends Error {}
 `);
 async function compile(path, imports = {}, stubUnused = false) {
@@ -114,7 +124,7 @@ const gameUrl = await compile('../lib/server/game.ts', {
   '@/lib/game/referrals': await compile('../lib/game/referrals.ts'),
 }, true);
 const gameRouteShim = asModule(`
-  export { ensurePlayer } from '${gameUrl}';
+  export { ensurePlayer, redeemPlayerBeta } from '${gameUrl}';
   export async function reconcilePlayer(id) {
     const { state } = globalThis.__colonyMaintenanceTest;
     state.calls.push('reconcile');
@@ -191,13 +201,13 @@ test('existing visitor cannot refresh Telegram fields, last_seen, write permissi
   assertNoWrites(before);
 });
 
-test('skipAccessGate cannot bypass maintenance through beta redemption or direct ensurePlayer', async t => {
+test('beta redemption and direct ensurePlayer cannot bypass maintenance', async t => {
   setup(t);
   const before = structuredClone(state.db);
   const response = await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }));
   assert.equal(response.status, 400);
   assert.equal((await response.json()).ok, false);
-  await assert.rejects(ensurePlayer({ id: playerId, first_name: 'Synthetic' }, undefined, { skipAccessGate: true }), MaintenanceAccessError);
+  await assert.rejects(ensurePlayer({ id: playerId, first_name: 'Synthetic' }), MaintenanceAccessError);
   assertNoWrites(before);
 });
 
@@ -221,13 +231,21 @@ test('administrator can create and load a colony while maintenance and beta rest
 
 test('normal beta registration and code redemption still work after maintenance is disabled', async t => {
   setup(t, { maintenance: false });
+  const before = structuredClone(state.db);
   const first = await session(signedRequest('/api/session'));
   const firstBody = await first.json();
   assert.equal(first.status, 200); assert.equal(firstBody.limited, true);
-  assert.equal(firstBody.access.blockReason, 'beta_required'); assert.equal(firstBody.userId, userId);
-  assert.equal(state.db.users.length, 1); assert.equal(state.db.buildings.length, 4); assert.equal(state.db.dailySessions.length, 0);
+  assert.equal(firstBody.access.blockReason, 'beta_required'); assert.equal(firstBody.userId, null);
+  assert.deepEqual(firstBody.telegramUser, { id: playerId });
+  assertNoWrites(before);
   const activation = await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }));
   assert.equal(activation.status, 200); assert.equal((await activation.json()).ok, true);
+  assert.equal(state.db.invites[0].uses, 1); assert.equal(state.db.betaAccess.length, 1);
+  assert.equal(state.db.users.length, 1); assert.equal(state.db.buildings.length, 4); assert.equal(state.db.dailySessions.length, 0);
+  assert.deepEqual(state.transactions, ['begin', 'rollback', 'begin', 'commit']);
+  assert.deepEqual(state.db.rateLimits, [`global:${userId}`]);
+  const repeated = await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }));
+  assert.deepEqual(await repeated.json(), { ok: true, alreadyGranted: true });
   assert.equal(state.db.invites[0].uses, 1); assert.equal(state.db.betaAccess.length, 1);
   const second = await session(signedRequest('/api/session'));
   const secondBody = await second.json();
@@ -241,4 +259,117 @@ test('unsigned sessions remain rejected before any database lookup', async t => 
   const response = await session(new Request('https://colony.test/api/session', { method: 'POST' }));
   assert.equal(response.status, 401); assert.equal((await response.json()).code, 'TELEGRAM_AUTH_REQUIRED');
   assert.deepEqual(state.queries, []); assert.deepEqual(state.calls, []);
+});
+
+test('beta gate leaves profiles, activity, permission and progress unchanged even on direct requests', async t => {
+  setup(t, { maintenance: false, existing: true });
+  const before = structuredClone(state.db);
+  const response = await session(signedRequest('/api/session'));
+  assert.equal((await response.json()).access.blockReason, 'beta_required');
+  assert.equal((await profile(signedRequest('/api/profile/update', playerId, { colonyName: 'Change' }))).status, 400);
+  assert.equal((await clientError(signedRequest('/api/client/error', playerId, { message: 'Client' }))).status, 200);
+  assertNoWrites(before);
+  const activation = await redeem(signedRequest('/api/beta/redeem', playerId, { code: ' test-code ' }));
+  assert.equal(activation.status, 200);
+  assert.equal(state.db.users.length, 1);
+  assert.deepEqual(state.db.gameStates, before.gameStates);
+  assert.deepEqual(state.db.buildings, before.buildings);
+});
+
+test('invalid, inactive, expired and depleted invites leave only the keyed attempt counter', async t => {
+  setup(t, { maintenance: false });
+  const attempt = code => redeem(signedRequest('/api/beta/redeem', playerId, { code }));
+  const invite = state.db.invites[0];
+  assert.equal((await attempt('WRONG')).status, 400);
+  invite.active = false;
+  assert.equal((await attempt('TEST-CODE')).status, 400);
+  invite.active = true; invite.expires_at = new Date(0);
+  assert.equal((await attempt('TEST-CODE')).status, 400);
+  invite.expires_at = null; invite.uses = invite.max_uses;
+  assert.equal((await attempt('TEST-CODE')).status, 400);
+  assert.equal(invite.uses, invite.max_uses);
+  assert.equal(state.db.rateLimits.length, 4);
+  assert.equal(new Set(state.db.rateLimits).size, 1);
+  assert.match(state.db.rateLimits[0], /^beta-attempt:[a-f0-9]{64}$/);
+  assert.deepEqual(state.db.users, []); assert.deepEqual(state.db.gameStates, []); assert.deepEqual(state.db.betaAccess, []);
+  assert.equal(state.queries.some(q => q.text.startsWith('INSERT INTO users')), false);
+  assert.deepEqual(state.calls, []);
+});
+
+test('ten failed attempts block a valid eleventh attempt without consuming its code', async t => {
+  setup(t, { maintenance: false });
+  for (let i=0; i<10; i++) {
+    assert.equal((await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'BAD-CODE' }))).status, 400);
+  }
+  const before = structuredClone(state.db);
+  const response = await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '60');
+  assert.deepEqual(state.db, before);
+});
+
+test('a failed grant rolls back the invitation debit, player and starting state together', async t => {
+  setup(t, { maintenance: false });
+  state.db.rejectGrant = true;
+  const before = structuredClone(state.db);
+  const response = await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }));
+  assert.equal(response.status, 503);
+  assert.equal(JSON.stringify(await response.json()).includes('simulated'), false);
+  assert.ok(state.queries.some(q => q.text.startsWith('INSERT INTO buildings')));
+  assert.deepEqual(state.transactions, ['begin', 'rollback']);
+  assert.deepEqual(state.db, before);
+});
+
+test('closure blocks redemption before counters and makes the closure screen available', async t => {
+  setup(t, { maintenance: false, existing: true });
+  state.db.closed = true;
+  const before = structuredClone(state.db);
+  assert.equal((await (await session(signedRequest('/api/session'))).json()).closed, true);
+  assert.equal((await redeem(signedRequest('/api/beta/redeem', playerId, { code: 'TEST-CODE' }))).status, 400);
+  assertNoWrites(before);
+});
+
+test('malformed codes and missing signatures never enter the redemption transaction', async t => {
+  setup(t, { maintenance: false });
+  for (const code of ['', 'bad', 'X'.repeat(65), null, 1234, {}, ['TEST-CODE']]) {
+    assert.equal((await redeem(signedRequest('/api/beta/redeem', playerId, { code }))).status, 400);
+  }
+  assert.equal((await redeem(new Request('https://colony.test/api/beta/redeem', { method: 'POST' }))).status, 401);
+  assert.deepEqual(state.queries, []);
+});
+
+test('open development sessions keep working without a bot or a closure ledger', async t => {
+  setup(t, { maintenance: false, betaRequired: false });
+  process.env.NODE_ENV = 'development'; process.env.ALLOW_DEV_AUTH = 'true'; delete process.env.BOT_TOKEN;
+  const response = await session(new Request('https://colony.test/api/session', { method: 'POST', headers: { 'x-dev-user-id': String(playerId) } }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).userId, userId);
+  assert.equal(state.db.buildings.length, 4);
+});
+
+test('the cleanup timer only adds expired beta attempts and keeps its output compatible', async t => {
+  const commands = [];
+  const output = [];
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'synthetic-only';
+  globalThis.__colonyCleanupTest = {
+    sql: Object.assign(async strings => {
+      commands.push(strings.join('?'));
+      return strings[0].includes('RETURNING id') ? [{ id: 'proof' }] : [];
+    }, { end: async () => {} }),
+    log: line => output.push(line),
+  };
+  t.after(() => {
+    delete globalThis.__colonyCleanupTest;
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  });
+  const source = await fs.readFile(new URL('../scripts/cleanup-ownership-proofs.mjs', import.meta.url), 'utf8');
+  await import(asModule(source.replace("import './env.mjs';", '')
+    .replace("import postgres from 'postgres';", 'const postgres = () => globalThis.__colonyCleanupTest.sql;')
+    .replace('console.log(', 'globalThis.__colonyCleanupTest.log(')));
+  assert.deepEqual(commands.filter(q => q.includes('beta-attempt')), [
+    "DELETE FROM api_rate_limits WHERE bucket_key LIKE 'beta-attempt:%' AND updated_at < now()-interval '10 minutes'",
+  ]);
+  assert.deepEqual(output, ['Expired ownership verification records removed: 1']);
 });

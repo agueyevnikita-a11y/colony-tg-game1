@@ -24,8 +24,18 @@ export async function POST(request:Request){
     }
     const token=process.env.BOT_TOKEN;if(!token)throw new Error('BOT_TOKEN is not configured');
     const payload=`shop:${productId}:${crypto.randomUUID()}`.slice(0,128);
-    const [purchase]=await sql<{id:string}[]>`INSERT INTO purchases(user_id,product_id,stars_paid,invoice_payload) VALUES(${userId},${productId},${product.stars},${payload}) RETURNING id`;
-    if(!purchase)throw new Error('Не удалось подготовить покупку');
+    // assertFeature checks the player's rollout bucket. Recheck the master switch
+    // and any personal ban in the write itself, even for individually enabled users.
+    const [purchase]=await sql<{id:string}[]>`
+      INSERT INTO purchases(user_id,product_id,stars_paid,invoice_payload)
+      SELECT ${userId},${productId},${product.stars},${payload}
+      FROM feature_flags f
+      LEFT JOIN feature_flag_overrides o ON o.flag_key=f.flag_key AND o.user_id=${userId}
+      WHERE f.flag_key='stars_shop' AND f.enabled AND f.rollout_percent>0
+        AND o.enabled IS NOT FALSE
+      RETURNING id
+    `;
+    if(!purchase)throw new Error('Покупки за Stars временно недоступны. Помощь: /paysupport.');
     const tgResponse=await fetch(`https://api.telegram.org/bot${token}/createInvoiceLink`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:product.title,description:'Digital item for COLONY Mini App',payload,currency:'XTR',prices:[{label:product.title,amount:product.stars}]})});
     const data=await tgResponse.json() as any;if(!data.ok)throw new Error(data.description??'Telegram invoice error');
     return NextResponse.json({ok:true,invoiceLink:data.result,purchaseId:purchase.id});

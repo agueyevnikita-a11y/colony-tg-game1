@@ -32,9 +32,15 @@ export async function POST(request: Request) {
       let valid = false;
       try {
         // Telegram requires a reply within 10 seconds. Reserve time for the API call even if DB stalls.
+        // Old invoices must respect a later pause or personal ban. Already paid
+        // purchases and refunds are deliberately handled without these filters.
         const rows = await withDeadline(sql<any[]>`
           SELECT p.*,u.telegram_id FROM purchases p JOIN users u ON u.id=p.user_id
-          WHERE p.invoice_payload=${query.invoice_payload} AND p.status='created' LIMIT 1
+          JOIN feature_flags f ON f.flag_key='stars_shop'
+          LEFT JOIN feature_flag_overrides o ON o.flag_key=f.flag_key AND o.user_id=p.user_id
+          WHERE p.invoice_payload=${query.invoice_payload} AND p.status='created'
+            AND f.enabled AND f.rollout_percent>0 AND o.enabled IS NOT FALSE
+          LIMIT 1
         `, 2500);
         const purchase = rows[0];
         valid = !!purchase && query.currency === 'XTR' && query.total_amount === Number(purchase.stars_paid)

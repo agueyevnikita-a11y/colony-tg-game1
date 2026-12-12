@@ -100,14 +100,31 @@ export function waitForTelegram(signal: AbortSignal, timeoutMs = 8_000, read = (
   });
 }
 
-export function retryTelegramScript() {
-  if (window.Telegram?.WebApp) return;
-  document.getElementById('telegram-sdk-retry')?.remove();
+// A loading hint only. The API still verifies the signed Telegram payload.
+// Reloads may use launch parameters cached by the Telegram WebApp SDK.
+export function hasTelegramLaunch(hash: string, cached: () => string | null): boolean {
+  if (/(?:^#|[?&])tgWebAppData=[^&]+/.test(hash)) return true;
+  try {
+    const data = JSON.parse(cached() ?? 'null')?.tgWebAppData;
+    return typeof data === 'string' && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function loadTelegramForLaunch(retry = false) {
+  if (window.Telegram?.WebApp) return true;
+  if (!hasTelegramLaunch(window.location.hash, () => window.sessionStorage.getItem('__telegram__initParams'))) return false;
+  const previous = document.getElementById('telegram-sdk');
+  if (previous && !retry) return true;
+  previous?.remove();
   const script = document.createElement('script');
-  script.id = 'telegram-sdk-retry';
+  script.id = 'telegram-sdk';
   script.src = 'https://telegram.org/js/telegram-web-app.js?63';
+  script.referrerPolicy = 'no-referrer';
   script.async = true;
   document.head.append(script);
+  return true;
 }
 
 export async function shareTelegramLink(link: string, text: string, app: TelegramWebApp | undefined, browser: Pick<Navigator, 'share' | 'clipboard'>): Promise<'shared' | 'copied' | 'cancelled' | 'manual'> {

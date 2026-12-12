@@ -120,10 +120,12 @@ export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, e
   }
   const appUrl = publicHttpsUrl(env.APP_URL, true);
   if (!appUrl) throw new Error('APP_URL must be a public HTTPS origin');
+  const colonyBot = username?.toLowerCase() === 'colony_city_game_bot';
+  const info = colonyBot ? `\n\nДанные игрока и закрытие аккаунта — ${new URL('/legal', appUrl).href}` : '';
   // Preserve referral and invitation arguments when /start opens the Mini App.
   if (update.command === 'start' && update.argument && /^[A-Za-z0-9_-]{1,512}$/.test(update.argument) && username) {
     const url = `https://t.me/${username}?startapp=${encodeURIComponent(update.argument)}`;
-    return { chat_id: update.chatId, text: welcomeText, reply_markup: { inline_keyboard: [[{ text: 'Открыть COLONY', url }]] } };
+    return { chat_id: update.chatId, text: welcomeText + info, reply_markup: { inline_keyboard: [[{ text: 'Открыть COLONY', url }]] } };
   }
   const buttons: Button[][] = [[{ text: 'Открыть COLONY', web_app: { url: appUrl.toString() } }]];
   let text = update.command === 'start' ? welcomeText :
@@ -134,6 +136,9 @@ export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, e
     text = 'Помощь с покупками Telegram Stars\n\nЕсли оплата прошла, а покупка не появилась, откройте магазин и нажмите «Проверить покупки». Если это не помогло, обратитесь в поддержку: укажите дату, товар и идентификатор платежа из чека Telegram.';
     if (supportUrl) buttons.push([{ text: 'Поддержка покупок', url: supportUrl.toString() }]);
     else text += '\n\nВ игре откройте «Обратная связь», выберите категорию «Платёж» и отправьте описание проблемы.';
+    if (colonyBot) text += '\n\nЕсли магазин или игра недоступны, напишите на colonygamehelpdesk@yandex.com. Не отправляйте пароли и коды входа.';
+  } else {
+    text += info;
   }
   return { chat_id: update.chatId, text, reply_markup: { inline_keyboard: buttons } };
 }

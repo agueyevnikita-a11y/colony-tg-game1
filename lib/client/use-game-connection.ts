@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRequestCoordinator, RequestCancelled, RequestInProgress } from './requests';
-import { retryTelegramScript, telegramHeaders, waitForTelegram } from './telegram';
+import { loadTelegramForLaunch, telegramHeaders, waitForTelegram } from './telegram';
 import { localProfileHeaders, selectedLocalProfile } from './local-profile';
 import { actionSound } from './action-sounds';
 import { playColonySound } from './colony-audio';
@@ -108,6 +108,7 @@ export function useGameConnection() {
     void (async () => {
       setPhase('loading');
       setMessage('');
+      if (!development && !loadTelegramForLaunch(attempt > 0)) { setPhase('outside'); return; }
       const sdk = development ? window.Telegram?.WebApp : await waitForTelegram(controller.signal);
       if (stopped) return;
       if (!sdk && !development) { setPhase('sdk-error'); return; }
@@ -141,6 +142,6 @@ export function useGameConnection() {
     };
   }, [attempt, refresh]);
 
-  const retry = () => { retryTelegramScript(); setAttempt((value) => value + 1); };
+  const retry = () => setAttempt((value) => value + 1);
   return { game, setGame, busy, message, setMessage, phase, retry, api, refresh, connectionError };
 }
