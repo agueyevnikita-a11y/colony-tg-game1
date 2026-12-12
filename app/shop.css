@@ -4,23 +4,20 @@
 .cosmeticsShop .action { min-height:44px; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:7px; font-size:13px; line-height:1.4; }
 .cosmeticsShop .action > span { display:inline-flex; align-items:center; gap:4px; }
 .shopEyebrow { display:block; margin-bottom:5px; color:#8dceba; font-size:12px; line-height:1.5; font-weight:700; letter-spacing:.035em; }
-.cosmeticsShop .shopIntroduction h2 { font-size:24px; letter-spacing:-.035em; margin:0 0 8px; }
-.cosmeticsShop .shopIntroduction p { max-width:560px; color:var(--shop-muted); font-size:13px; line-height:1.6; margin:0; }
-.shopJumpLinks { display:flex; flex-wrap:wrap; gap:7px; margin-top:15px; }
-.shopJumpLinks a { display:flex; align-items:center; min-height:44px; padding:8px 11px; border:1px solid var(--line); border-radius:11px; color:#c0dcd5; font-size:12px; line-height:1.4; text-decoration:none; background:rgba(132,202,177,.035); }
+.shopJumpLinks { display:flex; flex-wrap:wrap; gap:7px; }
+.shopJumpLinks a { display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:8px 11px; border:1px solid var(--line); border-radius:11px; color:#c0dcd5; font-size:12px; line-height:1.4; text-decoration:none; background:rgba(132,202,177,.035); }
 .shopJumpLinks a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .cosmeticsShop h2[id] { scroll-margin-top:18px; }
-.cosmeticsShop .shopPaused { margin:14px 0 0; font-size:13px; }
+.cosmeticsShop .shopPaused { margin:0 0 12px; font-size:13px; }
 .shopSectionHeading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
 .shopSectionHeading h2 { margin:0; font-size:18px; }
 .shopSectionHeading > span { color:var(--shop-muted); font-size:12px; line-height:1.5; }
-.shopOffers { margin:22px 0 16px; }
+.shopOffers { margin:12px 0 16px; }
 .cosmeticOfferGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .cosmeticsShop .cosmeticOffer { overflow:hidden; padding:0; margin:0; display:flex; flex-direction:column; }
 .shopCosmeticArt { min-height:140px; }
 .shopCosmeticArt > figcaption,.founderCosmeticArt > figcaption,.collectionCosmeticArt > figcaption,.cosmeticsComparison figure > figcaption { display:none; }
 .cosmeticOfferBody { display:flex; flex-direction:column; flex:1; min-width:0; padding:14px; }
-.cosmeticCategory { color:#8fb7bf; font-size:12px; line-height:1.4; margin-bottom:5px; }
 .cosmeticOffer h3,.collectionItem h3 { margin:0 0 7px; font-size:16px; line-height:1.35; letter-spacing:-.015em; }
 .cosmeticsShop .cosmeticOffer p { margin:0 0 9px; font-size:13px; line-height:1.5; color:#c2d0d8; }
 .cosmeticsShop .cosmeticOffer .cosmeticWhere { margin:0 0 13px; color:#94aeba; font-size:12px; }
@@ -33,14 +30,13 @@
 .cosmeticOwnership .cosmeticEquipped { color:#a4e2c8; }
 .cosmeticOwnership .cosmeticApplyHint { width:100%; color:#dac69e; }
 .cosmeticsShop .shopCollectionLink { margin-top:8px; }
-.cosmeticsShop .shopAppearanceHelp { display:grid; gap:8px; margin:12px 0; padding:11px; border:1px solid var(--line); border-radius:11px; }
-.cosmeticsShop .shopAppearanceHelp p { margin:0; color:var(--shop-muted); font-size:12px; line-height:1.6; }
+.cosmeticsShop .shopAppearanceHelp { margin:12px 0 0; }
+.cosmeticsShop .shopAppearanceHelp p { margin:0 0 8px; color:var(--shop-muted); font-size:12px; line-height:1.6; }
 .cosmeticsShop .shopAppearanceHelp .action { margin:0; }
 .cosmeticsShop .shopFeedback { margin:10px 0 0; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .cosmeticsShop .shopFeedback { display:grid; gap:8px; }
 .cosmeticsShop .shopFeedback .shopMapLink { margin:0; }
 .cosmeticsShop .founderOffer { margin:16px 0; border-color:rgba(231,194,124,.26); }
-.founderOffer .shopEyebrow { color:#e1c78e; }
 .shopSectionHeading .cosmeticPermanent { color:#dcc595; padding:5px 8px; border:1px solid rgba(231,194,124,.2); border-radius:9px; }
 .cosmeticsShop .founderOffer > p { color:var(--shop-muted); font-size:13px; line-height:1.5; }
 .founderCombinedPreview { margin:15px 0; }
@@ -53,7 +49,6 @@
 .cosmeticsShop .founderPartial { padding:10px 11px; border-radius:11px; background:rgba(230,191,115,.045); color:#cfbd9a; font-size:12px; }
 .founderBuy { margin-top:13px; }
 .cosmeticsShop .premiumOffer { margin:16px 0; border-color:rgba(175,190,242,.23); background:linear-gradient(135deg,rgba(66,79,124,.23),transparent 65%),#14212b; }
-.premiumOffer .shopEyebrow { color:#abbfe7; }
 .premiumOwnership { display:block; font-size:12px; line-height:1.5; color:#bfcee4; padding:6px 9px; border:1px solid rgba(180,196,238,.21); border-radius:10px; }
 .premiumOwnership.isActive { color:#a8dfc5; border-color:rgba(128,216,176,.25); background:rgba(128,216,176,.04); }
 .premiumOwnership.isExpired { color:#e2c79f; border-color:rgba(226,199,159,.3); }
@@ -74,7 +69,6 @@
 .premiumPurchaseOptions > div { min-width:0; }
 .cosmeticsShop .shopCrystalDeficit { color:#f2b8b1; font-size:12px; line-height:1.45; margin:7px 0 0; }
 .cosmeticsShop .cosmeticCollection { margin:22px 0 16px; }
-.cosmeticsShop .cosmeticCollection > p { font-size:13px; line-height:1.5; color:var(--shop-muted); }
 .collectionCategories { display:flex; flex-wrap:wrap; gap:7px; margin:15px 0; }
 .collectionCategories button { padding:8px 10px; min-height:40px; border:1px solid var(--line); border-radius:11px; color:#a6becb; background:rgba(165,195,208,.035); font-size:12px; line-height:1.4; cursor:pointer; }
 .collectionCategories button.isSelected { color:#b3ead6; background:rgba(115,216,178,.08); border-color:rgba(115,216,178,.35); }
@@ -93,7 +87,6 @@
 .collectionCosmeticArt { min-height:125px; }
 .collectionItemBody { display:flex; flex-direction:column; flex:1; min-width:0; padding:12px; }
 .collectionItem h3 { font-size:14px; }
-.cosmeticsShop .collectionItem .cosmeticWhere { color:#96afbc; font-size:12px; line-height:1.5; margin:0 0 8px; }
 .cosmeticsShop .collectionItem .cosmeticReplacementHint,.cosmeticsPreviewBody > .cosmeticReplacementHint { margin:0 0 10px; padding:9px; border:1px solid rgba(146,192,176,.18); border-radius:10px; background:rgba(115,216,178,.035); color:#afc9bf; font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
 .collectionItem .cosmeticOwnership { margin-top:auto; }
 .collectionActions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px; }

@@ -4,18 +4,18 @@
 .referralPairReward { display: grid; gap: 10px; padding: 14px; margin: 16px 0; border: 1px solid #5aaea74d; border-radius: 14px; background: #65d5c50b; }
 .referralPairReward > span { color: var(--muted); font-size: 12px; }
 .referralPairReward > div { display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: 21px; font-weight: 750; }
-.referralsPanel .mechanicGuide { margin-bottom: 14px; }
+.referralsPanel .mechanicGuide { margin-bottom: 0; }
 .referralShareActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .referralShareActions > button { display: flex; gap: 7px; align-items: center; justify-content: center; padding-inline: 8px; font-size: 13px; min-width: 0; min-height: 44px; }
 .referralShareActions > button:first-child:last-child { grid-column: 1/-1; }
 .referralLinkDetails { margin-top: 12px; color: var(--muted); font-size: 12px; }
 .referralLinkDetails > summary { cursor: pointer; min-height: 44px; align-content: center; }
 .referralLinkDetails > input { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; padding: 11px; background: #0e1c25; color: var(--text); font-size: 12px; }
-.referralCounts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 20px; }
+.referralCounts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 0; }
 .referralCounts > div { display: grid; gap: 4px; text-align: center; min-width: 0; }
 .referralCounts b { font-size: 23px; }
 .referralCounts span { font-size: 11px; line-height: 1.4; color: var(--muted); }
-.referralClaimSummary { display: flex; gap: 11px; align-items: flex-start; margin-bottom: 12px; }
+.referralClaimSummary { display: flex; gap: 11px; align-items: flex-start; margin: 16px 0 12px; }
 .referralClaimSummary > svg { flex: 0 0 auto; color: #9cddd2; }
 .referralClaimSummary > div, .referralInvitedBy > div { display: grid; gap: 5px; min-width: 0; }
 .referralClaimSummary strong, .referralInvitedBy strong { font-size: 14px; overflow-wrap: anywhere; }
@@ -26,7 +26,6 @@
 .referralInvitedBy { display: flex; gap: 10px; margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--line); }
 .referralInvitedBy > svg { flex: 0 0 auto; margin-top: 2px; }
 .referralInvitedBy button { justify-self: start; max-width: 100%; }
-.referralInvitedBy small { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .referralRefresh { display: grid; gap: 8px; margin-top: 10px; }
 .referralRefresh p { margin: 0; }
 .referralRefresh button { justify-self: start; max-width: 100%; }

@@ -8,10 +8,34 @@ const RESOURCES = [
   { key: 'energy', label: 'Энергия', hint: 'Для работы производства' },
   { key: 'parts', label: 'Детали', hint: 'Для новых возможностей' },
   { key: 'credits', label: 'Кредиты', hint: 'Для развития города' },
-  { key: 'crystals', label: 'Кристаллы', hint: 'Награды и оформление' },
   { key: 'science', label: 'Наука', hint: 'Для технологий' },
+  { key: 'crystals', label: 'Кристаллы', hint: 'Награды и оформление' },
 ];
 const format = (value: number) => value.toLocaleString('ru-RU', { maximumFractionDigits: 1, notation: value > 99999 ? 'compact' : 'standard' });
+
+type Resources = { state: Record<string, unknown>; caps?: Record<string, unknown>; escrow?: Record<string, unknown> };
+
+function capacityFor(key: string, caps: Resources['caps'], escrow: Resources['escrow']) {
+  return caps?.[key] == null ? undefined : Math.max(0, Number(caps[key]) - Number(escrow?.[key] ?? 0));
+}
+
+export function ResourceSummary({ state, caps, escrow }: Resources) {
+  return <summary>
+    <span className="resourceSummaryTitle">Запасы колонии</span>
+    <span className="resourceStock">
+      {RESOURCES.map(({ key, label }) => {
+        const value = Number(state[key] ?? 0);
+        const limit = capacityFor(key, caps, escrow);
+        const full = limit != null && value >= limit;
+        return <span key={key} className={`stockItem${full ? ' isFull' : ''}`}>
+          <GameIcon name={key} size={22} />
+          <span><small>{label}</small><b>{format(value)}</b></span>
+          {full && <span className="gameSrOnly">Склад заполнен</span>}
+        </span>;
+      })}
+    </span>
+  </summary>;
+}
 
 function ResourceTile({ resource, value, capacity, scienceRate, onHelp }: {
   resource: typeof RESOURCES[number]; value: number; capacity?: number; scienceRate: number; onHelp: () => void;
@@ -41,6 +65,6 @@ export function ResourceBar({ state, caps = {}, escrow = {}, scienceRate = 0, on
 }) {
   return <div className="resources colonyResources" aria-label="Ресурсы колонии">{RESOURCES.map((resource) => <ResourceTile
     key={resource.key} resource={resource} value={Number(state[resource.key] ?? 0)} scienceRate={scienceRate} onHelp={onHelp}
-    capacity={caps[resource.key] === undefined ? undefined : Math.max(0, Number(caps[resource.key]) - Number(escrow[resource.key] ?? 0))}
+    capacity={capacityFor(resource.key, caps, escrow)}
   />)}</div>;
 }

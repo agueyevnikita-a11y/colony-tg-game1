@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadComponent } from './render-component.mjs';
+
+const { createTutorialDemo } = loadComponent('scripts/demo/tutorial-demo.js');
+const { researchByKey } = loadComponent('lib/game/research.ts');
+const { FOUNDRY_MODES, quoteFoundry } = loadComponent('lib/game/foundry.ts');
+const { BUILDINGS } = loadComponent('lib/game/config.ts');
+const hour = 3600;
+
+function start() {
+  const demo = createTutorialDemo(Date.UTC(2026, 0, 1));
+  const call = (action, body) => demo.api('/api/game/' + action, body);
+  return {
+    ...demo, call,
+    claim: () => call('tutorial/claim'),
+    build: (type, x, y) => call('build', { type, x, y }),
+    study: researchKey => call('research/start', { researchKey }),
+    smelt: (cycles, extra) => call('foundry/start', {
+      buildingId: 'Building-foundry', cycles, link: 'ore', mode: 'standard', recipe: 'standard_alloy', ...extra,
+    }),
+  };
+}
+
+async function reachBase({ x = 1, link = 'ore', mode = 'standard', cycles = 1, contractId = 'contract-0' } = {}) {
+  const demo = start();
+  const { claim, build, advance, smelt, call, getState } = demo;
+  await demo.api('/api/profile/update', { colonyName: 'Луна 01' });
+  await claim();
+  await build('foundry', x, 2);
+  advance(29);
+  await assert.rejects(claim, /выполни задание/);
+  advance(1);
+  await claim();
+  const { cycleSeconds } = quoteFoundry({ level: 1, link, mode, cycles });
+  const order = { mode, link, requestId: 'first', partsMultiplier: 10 };
+  await smelt(cycles, order);
+  await claim();
+  advance(cycleSeconds);
+  assert.equal(getState().state.parts, 50, 'one cycle plus tutorial reward, no unearned multiplier');
+  const snapshot = getState();
+  const duplicate = await smelt(cycles, order);
+  assert.equal(duplicate.result.alreadyStarted, true);
+  assert.equal(duplicate.state, snapshot.state);
+  assert.equal(getState(), snapshot);
+  await build('trade_hub', 1, 3);
+  advance(300);
+  assert.equal(Date.parse(getState().contractsInfo.nextAt), Date.UTC(2026, 0, 1) + (30 + cycleSeconds + 45 + 6 * hour) * 1000);
+  await claim();
+  await call('contracts/complete', { contractId });
+  await claim();
+  await call('building/upgrade', { buildingId: 'Building-hq' });
+  advance(120);
+  await claim();
+  assert.equal(getState().tutorial.completed, true);
+  assert.equal(getState().state.hq_level, 2);
+  return demo;
+}
+
+test('tutorial remains playable across foundry modes, connections, batch sizes and both ore deliveries', async () => {
+  for (const [x, link] of [[1, 'ore'], [3, 'energy'], [5, 'none']]) {
+    for (const { id: mode } of FOUNDRY_MODES) {
+      for (const cycles of [1, 2, 3]) {
+        for (const contractId of ['contract-0', 'contract-1']) {
+          await reachBase({ x, link, mode, cycles, contractId });
+        }
+      }
+    }
+  }
+});
+
+async function startLab() {
+  const demo = await reachBase();
+  const { advance, smelt, build, getState } = demo;
+  await smelt(3);
+  advance(4 * hour);
+  const before = getState().state;
+  await build('research_lab', 3, 3);
+  for (const [key, amount] of Object.entries(BUILDINGS.research_lab.baseBuildCost)) {
+    assert.equal(getState().state[key], before[key] - amount);
+  }
+  return demo;
+}
+
+test('demo fast-forward matches real-time ticks across construction and upgrades', async () => {
+  const quick = start(), slow = start();
+  for (const demo of [quick, slow]) {
+    demo.advance(hour);
+    await demo.build('mine', 1, 1);
+    await demo.call('building/upgrade', { buildingId: 'Building-solar' });
+  }
+  const before = quick.getState().state;
+  quick.advance(300);
+  for (let second = 0; second < 300; second++) slow.advance(1);
+  assert.deepEqual(quick.getState(), slow.getState());
+  assert.equal(quick.getState().state.ore - before.ore, 19);
+  assert.equal(quick.getState().state.energy - before.energy, 11);
+  assert.throws(() => quick.advance(-1));
+  assert.equal(quick.refresh(), quick.getState());
+});
+
+test('demo respects offline cap, warehouse capacity and stock during upgrades', async () => {
+  const { getState, advance, call } = start();
+  const before = getState();
+  advance(24 * hour);
+  assert.equal(getState().state.ore, before.state.ore + 120 * 8);
+  advance(8 * hour);
+  advance(8 * hour);
+  assert.equal(getState().state.ore, 3500);
+  await call('building/upgrade', { buildingId: 'Building-warehouse' });
+  assert.equal(getState().caps.ore, 2000);
+  const paid = getState().state.ore;
+  assert.ok(paid > getState().caps.ore);
+  advance(30);
+  assert.equal(getState().state.ore, paid);
+  advance(30);
+  assert.equal(getState().state.ore, paid + 1);
+});
+
+test('demo allows the first technology only after the actual build and accrual, then applies the bonus', async () => {
+  const { getState, advance, study } = await startLab();
+  const theory = researchByKey('basic_theory');
+  advance(299);
+  assert.equal(getState().research.labStatus, 'building');
+  await assert.rejects(study(theory.key), /центр/);
+  advance(1);
+  assert.equal(getState().state.science, 0);
+  assert.equal(getState().scienceRate, 18);
+  advance(3999);
+  assert.equal(getState().state.science, 19);
+  const before = getState();
+  await assert.rejects(study(theory.key), /20 науки/);
+  assert.equal(getState(), before);
+  advance(1);
+  await assert.rejects(study('extraction_ai'), /предыдущие исследования/);
+  const { result } = await study(theory.key);
+  assert.equal(result.key, theory.key);
+  const running = getState();
+  assert.equal(running.state.science, 0);
+  assert.equal(running.state.credits, before.state.credits - theory.cost.credits);
+  assert.equal(running.research.catalog.find(item => item.key === theory.key).status, 'researching');
+  const { started_at, completes_at } = running.research.active;
+  assert.equal(Date.parse(completes_at) - Date.parse(started_at), theory.timeSec * 1000);
+  await assert.rejects(study(theory.key), /текущего исследования/);
+  assert.equal(getState(), running);
+  advance(theory.timeSec - 1);
+  assert.equal(getState().scienceRate, 18);
+  assert.equal(getState().research.active.research_key, theory.key);
+  advance(1);
+  assert.equal(getState().research.active, null);
+  assert.deepEqual(getState().research.completed, [theory.key]);
+  assert.equal(getState().research.catalog.find(item => item.key === theory.key).status, 'completed');
+  assert.equal(getState().research.catalog.find(item => item.key === 'extraction_ai').prereqsMet, true);
+  assert.equal(getState().scienceRate, 19.8);
+  await assert.rejects(study(theory.key), /уже завершено/);
+  advance(hour);
+  assert.equal(getState().state.science, 21); // 1.5 during research plus 19.8 after it.
+});
+
+test('demo time jumps do not backdate research bonuses and research unlocks apply to actual actions', async () => {
+  const { advance, getState, study, call, smelt, api } = await startLab();
+  await assert.rejects(smelt(1, { recipe: 'precision_casting' }), /рецепт/);
+  advance(300 + 4000);
+  assert.equal(getState().state.science, 20);
+  await study('basic_theory');
+  advance(300 + 800); // 1.5 while active, 4.4 after completion, still below 6.
+  assert.equal(getState().state.science, 5);
+  advance(3 * hour);
+  const place = () => call('decor/place', { type: 'flowerbed', x: 1, y: 1 });
+  await assert.rejects(place, /закрыт/);
+  await study('urban_ecology');
+  advance(599);
+  await assert.rejects(place, /закрыт/);
+  advance(1);
+  assert.equal(getState().decorCatalog.find(item => item.type === 'flowerbed').unlockedByResearch, true);
+  await place();
+  assert.equal(getState().decor[0].type, 'flowerbed');
+  advance(3 * hour);
+  const contractId = getState().contracts.find(item => item.resource === 'ore').id;
+  await call('contracts/complete', { contractId });
+  const previous = getState();
+  for (const key of ['trade_network', 'expedition_protocols', 'deep_navigation', 'archive_network']) {
+    assert.ok(!previous.research.catalog.some(item => item.key === key));
+    await assert.rejects(study(key), /полной версии/);
+  }
+  for (const type of ['logistics', 'expedition_center']) {
+    assert.ok(!previous.catalog.some(item => item.type === type));
+    await assert.rejects(call('build', { type, x: 4, y: 4 }), /полной версии/);
+  }
+  assert.equal(getState(), previous, 'unavailable content never spends player resources');
+  assert.ok(previous.research.catalog.every(item => item.prereqs.every(key => previous.research.catalog.some(entry => entry.key === key))));
+  await assert.rejects(call('expedition/start'), /полной версии/);
+  await assert.rejects(api('/api/market/order/create'), /полной версии/);
+});
+
+test('unaffordable research rolls back all costs, and ore bonuses start exactly at completion', async () => {
+  const { getState, advance, study, smelt, call } = await startLab();
+  advance(300 + 4000);
+  await study('basic_theory');
+  advance(300 + 8 * hour);
+  advance(hour);
+  const item = researchByKey('extraction_ai');
+  const before = getState();
+  assert.ok(before.state.science >= item.science && before.state.credits < item.cost.credits);
+  await assert.rejects(study(item.key), /ресурсов/);
+  assert.equal(getState(), before);
+  const contractId = before.contracts.find(order => order.resource === 'ore').id;
+  await call('contracts/complete', { contractId });
+  const missingParts = getState();
+  assert.ok(missingParts.state.credits >= item.cost.credits && missingParts.state.parts < item.cost.parts);
+  await assert.rejects(study(item.key), /ресурсов/);
+  assert.equal(getState(), missingParts);
+  await smelt(1);
+  advance(300);
+  const available = getState().state;
+  await study(item.key);
+  const paid = getState().state;
+  assert.equal(paid.credits, available.credits - item.cost.credits);
+  assert.equal(paid.science, available.science - item.science);
+  assert.equal(paid.parts, available.parts - item.cost.parts);
+  advance(hour); // 20 min at 120/h then 40 min at 128.4/h, plus any fractional ore.
+  const produced = getState().state.ore - paid.ore;
+  assert.ok(produced === 125 || produced === 126);
+  assert.equal(getState().buildings.find(b => b.type === 'mine').production.perHour, 128);
+});
+
+test('tutorial rewards survive full storage without raising passive income above the cap', async () => {
+  const { advance, api, claim, getState } = start();
+  await api('/api/profile/update', { colonyName: 'Луна 01' });
+  for (let n = 0; n < 3; n++) advance(8 * hour);
+  const cap = getState().caps.ore;
+  assert.equal(getState().state.ore, cap);
+  await claim();
+  assert.equal(getState().state.ore, cap + 50);
+  advance(hour);
+  assert.equal(getState().state.ore, cap + 50);
+});

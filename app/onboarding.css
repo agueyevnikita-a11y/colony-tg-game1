@@ -2,7 +2,7 @@
 .onboardingDialog::backdrop { background:rgba(3,8,13,.82); backdrop-filter:blur(7px); }
 .onboardingDialogBody { max-height:inherit; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding:20px; }
 .onboardingDialog button, .colonyGuide button { min-height:44px; touch-action:manipulation; }
-.onboardingDialog button:focus-visible, .colonyGuide button:focus-visible, .welcomeBio summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.onboardingDialog button:focus-visible, .colonyGuide button:focus-visible, .welcomeBio summary:focus-visible, .mechanicsTopicSelect select:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .onboardingEyebrow { color:#8ecab7; font-size:12px; font-weight:700; line-height:1.5; letter-spacing:.04em; }
 .onboardingClose { display:grid; place-items:center; flex-shrink:0; width:44px; height:44px; padding:0; border:1px solid rgba(203,223,235,.16); border-radius:14px; background:#1a2631; color:var(--text); cursor:pointer; }
 .onboardingClose:disabled { opacity:.5; cursor:default; }
@@ -11,68 +11,73 @@
 .welcomeHero img { display:block; width:100%; height:clamp(145px,26dvh,235px); object-fit:cover; object-position:center 54%; }
 .welcomeClose { position:absolute; right:12px; top:12px; background:rgba(12,24,31,.86); }
 .welcomeContent { padding:22px 24px calc(22px + env(safe-area-inset-bottom,0px)); }
-.welcomeContent h1 { margin:8px 0 10px; max-width:430px; font-size:clamp(25px,6.5vw,32px); line-height:1.14; letter-spacing:-.035em; font-weight:800; }
+.welcomeContent h1 { margin:0 0 7px; max-width:430px; font-size:clamp(25px,6.5vw,32px); line-height:1.14; letter-spacing:-.035em; font-weight:800; }
 .welcomeIntro { color:#b0becb; margin:0; font-size:14px; line-height:1.55; }
-.welcomeSteps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; margin:21px 0 23px; padding:0; list-style:none; }
-.welcomeSteps li { min-width:0; display:flex; flex-direction:column; gap:7px; }
-.welcomeStepIcon { display:grid; place-items:center; width:40px; height:40px; border:1px solid rgba(138,195,177,.18); border-radius:13px; background:rgba(114,228,173,.055); color:#a4d6c2; }
-.welcomeSteps strong { font-size:13px; line-height:1.4; font-weight:700; }
-.welcomeSteps li > span:last-child { color:#9eafbd; font-size:12px; line-height:1.5; }
-.welcomeForm { padding-top:20px; border-top:1px solid var(--line); }
-.welcomeForm > label, .welcomeBio label { display:block; margin-bottom:8px; font-size:14px; font-weight:700; }
+.welcomeForm { margin-top:16px; }
+.welcomeBio label { display:block; margin-bottom:8px; font-size:13px; font-weight:700; }
 .welcomeForm input, .welcomeForm textarea { display:block; width:100%; min-width:0; border:1px solid #364a59; border-radius:13px; background:#0c141b; color:var(--text); font:inherit; font-size:16px; line-height:1.4; padding:12px 13px; }
 .welcomeForm input:focus, .welcomeForm textarea:focus { outline:2px solid rgba(114,228,173,.65); outline-offset:1px; border-color:transparent; }
 .welcomeForm input[aria-invalid=true] { border-color:var(--danger); }
 .welcomeForm textarea { resize:vertical; min-height:80px; max-height:180px; }
-.welcomeFieldHint { display:flex; justify-content:space-between; gap:12px; margin:7px 0 15px; color:#9eafbd; font-size:12px; line-height:1.45; }
+.welcomeFieldHint { display:flex; justify-content:space-between; gap:12px; margin:7px 0 2px; color:#9eafbd; font-size:12px; line-height:1.45; }
 .welcomeFieldHint > span:last-child { flex-shrink:0; }
-.welcomeBio { margin:0 0 16px; }
-.welcomeBio summary { width:fit-content; padding:5px 0; cursor:pointer; color:#cad7e0; font-size:13px; line-height:1.5; }
-.welcomeBio summary span { color:var(--muted); font-size:12px; margin-left:5px; }
-.welcomeBio[open] summary { margin-bottom:10px; }
-.welcomeBio label { font-size:13px; }
+.welcomeBio summary { min-height:44px; padding:12px 0; cursor:pointer; color:#cad7e0; font-size:13px; line-height:1.5; }
+.welcomeBio[open] { margin-bottom:12px; }
 .welcomeSubmit, .colonyGuideActions .action, .mechanicsSection .action, .mechanicsDone { display:flex; justify-content:center; align-items:center; gap:10px; font-size:13px; line-height:1.45; }
-.welcomeForm .welcomeSubmit { margin-top:16px; min-height:48px; background:#9edec1; color:#10221c; font-size:14px; }
-.welcomeAfterword { color:#8fa2b1; font-size:12px; line-height:1.5; margin:11px 0 0; text-align:center; }
-.colonyGuide { border-color:rgba(132,190,169,.24); background:linear-gradient(120deg,rgba(42,79,67,.28),transparent 65%),#141e25; }
-.colonyGuideTop { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
-.colonyGuideTop > div { display:flex; gap:7px; align-items:center; }
-.colonyGuideCount { color:#a4b7c4; font-size:12px; font-variant-numeric:tabular-nums; }
-.colonyGuideHelp { display:grid; place-items:center; min-width:44px; padding:4px; border:0; border-radius:11px; background:transparent; color:#b0c6d3; cursor:pointer; }
-.colonyGuide h2 { font-size:17px; line-height:1.35; margin:0 0 6px; }
-.colonyGuide .colonyGuideWhy { margin:0 0 8px; color:#c1d0d9; font-size:13px; line-height:1.5; }
-.colonyGuide .colonyGuideHint { margin:0 0 12px; color:#96aab8; font-size:12px; line-height:1.5; }
-.colonyGuidePending { display:flex; align-items:center; gap:9px; margin:12px 0; padding:10px; border:1px solid rgba(225,192,113,.2); border-radius:13px; background:rgba(225,192,113,.045); color:#e0c992; }
+.welcomeForm .welcomeSubmit { margin-top:6px; min-height:48px; background:#9edec1; color:#10221c; font-size:14px; }
+.colonyApp .card.tutorialStep {
+  padding:12px 14px; border-color:#84bfa945;
+  background:radial-gradient(ellipse at 0% 50%,#3463544a,transparent 58%),linear-gradient(145deg,#192e33,#14232c);
+}
+.tutorialProgress { display:flex; gap:5px; margin-bottom:10px; }
+.tutorialProgress i { height:4px; flex:1; border-radius:5px; background:#314851; }
+.tutorialProgress .done { background:#8addb7; }
+.tutorialProgress .current { background:#f2cc88; }
+.tutorialHeading { display:flex; align-items:center; gap:10px; }
+.tutorialHeading > div { flex:1; min-width:0; }
+.tutorialArt { display:grid; place-items:center; width:44px; height:44px; flex-shrink:0; border:1px solid #abefdb24; background:#0b1c2499; border-radius:13px; color:#a0e3c9; }
+.tutorialArt .buildingArt { width:100%; }
+.colonyApp .tutorialHeading h2 { min-width:0; margin:0; overflow-wrap:anywhere; font-size:16px; }
+.tutorialPurpose { display:block; color:#bdd2d5; font-size:12px; line-height:1.35; margin-top:3px; }
+.tutorialMissing { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 10px; color:#ffda99; font-size:12px; margin-top:9px; }
+.tutorialMissing strong { display:flex; flex-wrap:wrap; gap:8px; }
+@media (max-width:360px) {
+  .colonyApp .card.tutorialStep { padding-inline:10px; }
+  .tutorialHeading { gap:7px; }
+  .tutorialArt { width:36px; height:36px; }
+  .colonyApp .tutorialHeading h2 { font-size:15px; }
+}
+.colonyGuideCount { flex-shrink:0; padding:5px 9px; border-radius:20px; background:#203d36; color:#ade5cd; font-size:12px; line-height:1.4; font-weight:700; font-variant-numeric:tabular-nums; }
+.colonyGuidePending { display:flex; align-items:center; gap:9px; margin:9px 0; padding:6px 9px; border:1px solid rgba(225,192,113,.2); border-radius:13px; background:rgba(225,192,113,.045); color:#e0c992; }
 .colonyGuidePending > svg { flex-shrink:0; }
 .colonyGuidePending > div { min-width:0; flex:1; }
-.colonyGuidePending strong, .colonyGuidePending span { display:block; font-size:12px; line-height:1.45; }
-.colonyGuidePending span { color:#b7b29f; margin-top:3px; }
-.colonyGuidePending .miniButton { white-space:normal; font-size:12px; }
-.colonyGuideRewards { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:7px 12px; margin:11px 0; font-size:12px; color:#9eafbd; }
+.colonyGuidePending > div > strong, .colonyGuidePending > div > span { display:block; font-size:12px; line-height:1.45; }
+.colonyGuidePending > div > span { color:#b7b29f; margin-top:3px; }
+.colonyGuide .colonyGuidePending .miniButton { min-height:44px; white-space:normal; font-size:12px; }
+.colonyGuideRewards { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px; margin:8px 0; font-size:12px; color:#9eafbd; }
 .colonyGuideRewards > div { display:flex; flex-wrap:wrap; gap:9px; color:#dce8ee; }
+.tutorialStep .amountLabel { font-weight:400; }
+.tutorialStep .colonyGuideRewards .gameAmount { font-weight:700; font-variant-numeric:tabular-nums; }
+.tutorialStep .colonyGuideRewards .amountLabel { color:#bcd3d5; }
 .colonyGuideRewards > div > span { display:inline-flex; align-items:center; gap:5px; line-height:1.5; }
-.colonyGuideActions { margin-top:11px; }
-.colonyGuideActions .action { min-height:44px; }
-.colonyGuideActions .action.secondary { background:rgba(152,185,199,.07); border-color:rgba(152,185,199,.2); }
+.colonyGuideActions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.colonyGuideActions .action { flex:1 1 128px; min-width:0; width:auto; min-height:44px; margin:0; padding:8px 10px; gap:7px; white-space:normal; overflow-wrap:anywhere; }
+.colonyGuideActions .tutorialHint:not([open]) { flex:none; min-width:100px; }
+.colonyGuideActions .tutorialHint > summary { white-space:nowrap; overflow-wrap:normal; }
+.colonyGuideActions .tutorialHint[open] { flex-basis:100%; }
 .colonyGuideActions .colonyGuideClaim { background:#a0ddc1; color:#10221c; }
-.colonyGuideComplete { padding-top:12px; padding-bottom:12px; }
-.colonyGuideComplete .colonyGuideTop { margin-bottom:4px; }
 .mechanicsDialog { height:min(760px,calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
 .mechanicsBody { display:flex; flex-direction:column; height:100%; max-height:100%; overflow:hidden; padding:22px 24px calc(22px + env(safe-area-inset-bottom,0px)); }
-.mechanicsHeading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
-.mechanicsHeading, .mechanicsIntro, .mechanicsTopics, .mechanicsDone { flex-shrink:0; }
-.mechanicsHeading h2 { margin:5px 0 0; font-size:24px; letter-spacing:-.025em; line-height:1.2; }
-.mechanicsIntro { color:#afbfcb; font-size:13px; line-height:1.5; margin:12px 0; }
-.mechanicsTopics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
-.mechanicsTopicButton { min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:56px; padding:6px 4px; border:1px solid rgba(169,199,215,.16); border-radius:12px; background:#17242d; color:#aebfcd; font:inherit; font-size:12px; line-height:1.3; cursor:pointer; }
-.mechanicsTopicButton.isActive { border-color:rgba(151,218,190,.6); color:#c8efde; background:#213b37; }
-.mechanicsTopicIcon { display:flex; flex-shrink:0; }
-.mechanicsSection { border-top:1px solid rgba(185,211,226,.1); padding-top:20px; margin-top:20px; }
-.mechanicsTopicPanel { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; margin-top:14px; padding:15px 3px 3px; scroll-padding:6px; }
+.mechanicsHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.mechanicsHeading, .mechanicsTopicSelect, .mechanicsDone { flex-shrink:0; }
+.mechanicsHeading h2 { margin:0; font-size:24px; letter-spacing:-.025em; line-height:1.2; }
+.mechanicsTopicSelect { position:relative; margin:12px 0; }
+.mechanicsTopicSelect > .gameIcon { position:absolute; top:50%; left:13px; transform:translateY(-50%); pointer-events:none; }
+.mechanicsTopicSelect select { display:block; min-width:0; width:100%; min-height:48px; padding:9px 12px 9px 42px; border:1px solid rgba(151,218,190,.48); border-radius:12px; background:#213b37; color:#d5f6e8; color-scheme:dark; font:inherit; font-size:16px; font-weight:600; cursor:pointer; }
+.mechanicsTopicPanel { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:3px; scroll-padding:6px; }
 .mechanicsTopicPanel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
-.mechanicsSection h3 { display:flex; align-items:center; gap:8px; margin:0 0 11px; font-size:16px; line-height:1.35; }
 .mechanicsSection p { color:#afbfcb; font-size:13px; line-height:1.6; margin:0 0 12px; }
-.mechanicsResources { display:grid; grid-template-columns:1fr 1fr; gap:16px 18px; margin:0; }
+.mechanicsResources { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 18px; margin:0; overflow-wrap:anywhere; }
 .mechanicsResources dt { display:flex; gap:7px; align-items:center; font-size:13px; }
 .mechanicsResources dd { margin:7px 0 0; font-size:12px; line-height:1.55; color:#9dafbd; }
 .mechanicsSection .action { margin-top:14px; min-height:44px; font-weight:700; }
@@ -86,7 +91,6 @@
 .mechanicsMilestones { display:grid; gap:7px; list-style:none; padding:0; margin:14px 0; }
 .mechanicsMilestones li { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid rgba(145,184,205,.15); border-radius:11px; background:#17252e; font-size:12px; line-height:1.4; color:#afbfcb; }
 .mechanicsMilestones strong { display:grid; place-items:center; min-width:30px; min-height:30px; border-radius:9px; background:#233d36; color:#b8e5ce; font-variant-numeric:tabular-nums; }
-.mechanicsOffline { border-color:rgba(132,190,169,.2); }
 .mechanicsDone { margin-top:14px; background:#a0ddc1; color:#10221c; }
 @media (max-width:420px) {
   .onboardingDialog { width:calc(100% - 16px); border-radius:20px; max-height:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); }
@@ -94,26 +98,14 @@
   .mechanicsDialog { height:min(760px,calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))); }
   .mechanicsHeading { gap:8px; }
   .mechanicsHeading h2 { font-size:21px; }
-  .mechanicsTopicButton { font-size:11px; }
-  .welcomeSteps { gap:11px; margin:19px 0 20px; }
-  .welcomeSteps strong { font-size:12px; }
-  .welcomeStepIcon { width:37px; height:37px; border-radius:11px; }
 }
 @media (max-width:340px) {
-  .welcomeSteps { grid-template-columns:1fr; gap:12px; }
-  .welcomeSteps li { display:grid; grid-template-columns:37px 1fr; column-gap:10px; row-gap:2px; }
-  .welcomeStepIcon { grid-row:1 / 3; }
-  .welcomeSteps strong { font-size:13px; }
   .mechanicsResources { gap:13px 12px; }
   .colonyGuidePending { flex-wrap:wrap; }
 }
 @media (max-height:600px) {
   .mechanicsBody { padding-top:12px; padding-bottom:calc(12px + env(safe-area-inset-bottom,0px)); }
-  .mechanicsIntro { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .mechanicsTopics { margin-top:10px; }
-  .mechanicsTopicButton { min-height:44px; }
-  .mechanicsTopicIcon { display:none; }
-  .mechanicsTopicPanel { margin-top:10px; padding-top:10px; }
+  .mechanicsTopicSelect { margin:7px 0; }
   .mechanicsDone { margin-top:10px; }
 }
 @media (prefers-reduced-motion:reduce) {

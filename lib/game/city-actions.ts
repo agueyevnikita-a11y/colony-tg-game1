@@ -35,8 +35,10 @@ export function cityActionItems(game: CityActionSnapshot, now = Date.now()): Cit
   const dueJobs = jobs.filter(job => due(job.completes_at, now));
   const partsCapacity = game.caps?.parts === undefined ? Infinity
     : Math.max(0, amount(game.caps.parts) - amount(game.escrow?.parts));
-  const storageBlocked = dueJobs.some(job => amount(job.parts_reward) > 0
-    && amount(resources.parts) + amount(job.parts_reward) > partsCapacity);
+  // All workshops share the same free space. If the total cannot fit, at least
+  // one whole cycle must stay in the queue, regardless of collection order.
+  const readyParts = dueJobs.reduce((total, job) => total + amount(job.parts_reward), 0);
+  const storageBlocked = readyParts > Math.max(0, partsCapacity - amount(resources.parts));
   const activeFoundry = foundries.some(building => building.status === 'active');
   const foundryPending = foundries.find(building => building.status === 'building' || building.status === 'upgrading');
   const productionHint = storageBlocked ? 'Не хватает места'

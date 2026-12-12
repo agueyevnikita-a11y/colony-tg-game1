@@ -1,0 +1,179 @@
+'use strict';
+// A smoke test for the trusted client bundle from build-play.cjs. It does not test browser layout.
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { document, window } = require('./mini-ui.cjs');
+
+const html = fs.readFileSync(process.argv[2] ?? 0, 'utf8');
+const js = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+const policy = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+const directives = policy.split(';').map(rule => rule.trim());
+assert.ok(directives.includes(`script-src 'sha256-${createHash('sha256').update(js).digest('base64')}'`));
+for (const rule of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "img-src data:"]) {
+  assert.ok(directives.includes(rule), 'Missing policy rule ' + rule);
+}
+assert.ok(!policy.includes('unsafe-eval'));
+
+const attempts = [];
+const trap = name => () => {
+  attempts.push(name);
+  throw new Error('Forbidden ' + name);
+};
+const context = {
+  window, document, console, structuredClone, setImmediate, setTimeout, clearTimeout, queueMicrotask,
+  AbortController, URL, URLSearchParams, crypto: globalThis.crypto, ResizeObserver: class { observe() {} disconnect() {} },
+  Node: window.Node, Element: window.Element, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement,
+  HTMLDialogElement: window.HTMLDialogElement, HTMLDetailsElement: window.HTMLDetailsElement,
+  requestAnimationFrame: window.requestAnimationFrame,
+  cancelAnimationFrame: window.cancelAnimationFrame, getComputedStyle: window.getComputedStyle,
+};
+for (const target of [context, window]) {
+  for (const name of ['Telegram', 'localStorage', 'sessionStorage', 'indexedDB']) {
+    Object.defineProperty(target, name, { get: trap(name), configurable: true });
+  }
+  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'open']) target[name] = trap(name);
+}
+
+const host = document.body.appendChild(document.createElement('div'));
+host.className = 'playRoot';
+const wait = (milliseconds = 32) => new Promise(resolve => setTimeout(resolve, milliseconds));
+const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+const label = el => el.getAttribute('aria-label') || text(el);
+
+function visible(el) {
+  const active = host.querySelector('dialog[open]');
+  if (active && !active.contains(el)) return false;
+  for (let p = el; p?.nodeType === 1; p = p.parentNode) {
+    if (p.hidden || p.inert || (p.localName === 'dialog' && !p.open)) return false;
+    if (p.localName === 'details' && !p.open && !p.querySelector('summary')?.contains(el) && p !== el) return false;
+  }
+  return el.isConnected;
+}
+const find = query => host.querySelectorAll(query).filter(visible);
+const buttons = () => find('button').map(el => (el.disabled ? '!' : '') + label(el)).filter(s => !s.includes('Пустая клетка'));
+
+let actions = 0;
+async function tap(pattern, query = 'button') {
+  const hits = find(query).filter(el => pattern instanceof RegExp ? pattern.test(label(el)) : label(el) === pattern);
+  assert.equal(hits.length, 1, 'Expected one ' + pattern + ', got ' + hits.length + ' among ' + JSON.stringify(buttons()));
+  const [button] = hits;
+  assert.ok(!button.disabled, 'Disabled ' + pattern);
+  button.click();
+  actions++;
+  await wait();
+  assert.equal(find('.demoFailed').length, 0);
+}
+
+async function run() {
+  new vm.Script(js, { filename: 'Colony-Play.html' }).runInNewContext(context);
+  await wait(180);
+  const field = find('input').find(el => el.name === 'colonyName');
+  assert(field, 'Missing colony name');
+  assert(find('img')[0].getAttribute('src').startsWith('data:image/webp;base64,'));
+  field.input('Л');
+  await wait();
+  await tap('Основать колонию');
+  assert.equal(find('[role="alert"]').length, 1);
+  field.input('Луна 01');
+  await wait();
+  await tap('Основать колонию');
+  assert.match(text(host), /без сохранения/i);
+  await tap('Забрать запас');
+  await tap('Подсказка', 'summary');
+  await tap('Выбрать место');
+  await tap(/^Пустая клетка 2, 3/);
+  await tap('Другое место');
+  await tap(/^Пустая клетка 2, 3/);
+  await tap('Построить здесь');
+  assert.match(text(host), /Строительство начато/);
+  await tap('+5 мин');
+  assert.doesNotMatch(text(host), /Строительство начато/);
+  await tap('Забрать награду');
+  await tap('К цехам');
+  await tap(/^Запустить( плавку)? · 1 цикл$/);
+  await tap(/К награде/);
+  await tap('Забрать награду');
+  assert.match(text(find('.tutorialStep')[0]), /5 мин/);
+  await tap('К очереди');
+  await tap('+5 мин');
+  await tap('Карта');
+  await tap('Выбрать место');
+  await tap(/^Пустая клетка 4, 3/);
+  await tap('Построить здесь');
+  assert.match(text(host), /Строительство начато/);
+  await tap('+5 мин');
+  assert.doesNotMatch(text(host), /Строительство начато/);
+  await tap('Забрать награду');
+  await tap('К контрактам');
+  await tap('Выполнить контракт', 'button[data-contract-action="contract-0"]');
+  await tap(/К награде/);
+  await tap('Забрать награду');
+  await tap('Открыть базу');
+  await tap('Улучшить до ур. 2');
+  await tap('Закрыть действия на карте');
+  await tap('+5 мин');
+  await tap('Забрать награду');
+  assert.equal(find('.tutorialStep').length, 0);
+  assert.match(text(host), /обучение пройдено/i);
+  // No free grant on graduation. Mine ore, cast 105 parts and build a lab.
+  await tap('К цехам');
+  await tap(/^Подставить 3 цикла/);
+  assert.match(text(find('[data-production-lab-goal]')[0]), /На предложенную партию/);
+  await tap(/^Запустить( плавку)? · 3 цикла$/);
+  assert.ok(buttons().includes('Добавить в очередь · 1 цикл'));
+  await tap('К цели на карте');
+  assert.ok(buttons().includes('К очереди'));
+  await tap('+1 ч');
+  assert.match(text(find('.playNotice')[0]), /Детали \+105/);
+  assert.ok(buttons().includes('К добыче'));
+  for (let hour = 0; hour < 3; hour++) await tap('+1 ч');
+  await tap('Выбрать место');
+  await tap(/^Пустая клетка 2, 2/);
+  await tap('Построить здесь');
+  await tap('+5 мин');
+  assert.match(text(find('.playNotice')[0]), /Исследовательский центр/);
+  await tap('+1 ч');
+  assert.match(text(find('.playNotice')[0]), /Наука \+18/);
+  await tap('+5 мин');
+  await tap('+5 мин');
+  await tap('К технологии');
+  await tap('Начать исследование «Прикладная ксенология»');
+  assert.ok(find('.researchCurrent').length);
+  await tap('+5 мин');
+  assert.ok(!find('.researchCurrent').length);
+  assert.match(text(find('.playNotice')[0]), /Прикладная ксенология.+\+10%/);
+  await tap('Город', 'button.tab');
+  await tap('Карта', 'button.sectionTab');
+  assert.match(text(find('.colonyNextStep')[0]), /Адаптивная добыча/);
+  await tap('Магазин');
+  assert.ok(find('.playNotice').length);
+  await tap('Связи');
+  assert.ok(find('.playNotice').length);
+  await tap('Развитие', 'button.tab');
+  await tap('Исследования', 'button.sectionTab');
+  await tap('Выбрать цель');
+  await tap(/^Глубинная шахта/, 'button[data-research-goal="deep_drilling"]');
+  assert(find('[data-research-target="deep_drilling"]').length);
+  assert.ok(!find('button[data-research-goal="expedition_protocols"]').length);
+  await tap(/^Экспедиции/, 'button.sectionTab');
+  assert.match(text(find('.playNotice')[0]), /полной игре/);
+  await tap('Задания', 'button.tab');
+  await tap(/^Рынок/, 'button.tab');
+  assert.match(text(find('.playNotice')[0]), /полной игре/);
+  await tap('Город', 'button.tab');
+  await tap('Начать заново');
+  await tap('Отмена');
+  await tap('Начать заново');
+  await tap('Сбросить');
+  assert.ok(find('input').find(el => el.name === 'colonyName')?.value !== 'Луна 01');
+  assert(find('dialog[open]').length);
+  assert.deepEqual(attempts, []);
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+}
+
+run().catch(error => {
+  console.error(error.message, error.stack?.split('\n').slice(1, 6).join('\n'), buttons(), find('.tutorialStep').map(text), attempts);
+  process.exitCode = 1;
+});

@@ -125,24 +125,23 @@ export function InboxPanel({ initialInbox, busy, onLoadPage, onRead }: Props) {
   const visibleUnread = page?.items.filter(item => !item.read_at).map(item => item.id) ?? [];
 
   return <section className="card inboxPanel" aria-busy={loading || reading}>
-    <div className="inboxHeading"><div><h2><GameIcon name="mail" />Почта колонии</h2><p>Результаты событий, награды и важные сообщения.</p></div><span className="pill">{n(page?.unread ?? initialInbox?.unread ?? 0)} новых</span></div>
-    <div className="inboxToolbar"><div className="inboxFilters" role="group" aria-label="Фильтр сообщений"><button className={filter === 'all' ? 'isActive' : ''} aria-pressed={filter === 'all'} disabled={blocked} onClick={() => load('all', 0, null, true)}>Все{page ? ` · ${n(page.total)}` : ''}</button><button className={filter === 'unread' ? 'isActive' : ''} aria-pressed={filter === 'unread'} disabled={blocked} onClick={() => load('unread', 0, null, true)}>Непрочитанные</button></div><button className="miniButton inboxRefresh" aria-label="Обновить почту" title="Обновить почту" disabled={blocked} onClick={() => load(filter, 0, null, true)}><GameIcon name="refresh" size={17} /></button></div>
-    <MechanicGuide steps={[
-      'Открой письмо, чтобы посмотреть подробности результата или покупки. Сам просмотр ничего не списывает и не выдаёт награду повторно.',
-      'Отметь прочитанным отдельное письмо или только сообщения этой страницы. Открытие само по себе не меняет счётчик.',
-      'Фильтр «Непрочитанные» помогает найти новое. Кнопка обновления загрузит актуальную первую страницу.',
-    ]} />
+    <div className="inboxHeading"><div><h2><GameIcon name="mail" />Почта колонии</h2></div><span className="pill">Новых · {n(page?.unread ?? initialInbox?.unread ?? 0)}</span></div>
+    <div className="inboxToolbar"><div className="inboxFilters" role="group" aria-label="Фильтр сообщений"><button className={filter === 'all' ? 'isActive' : ''} aria-pressed={filter === 'all'} disabled={blocked} onClick={() => load('all', 0, null, true)}>Все{page ? ` · ${n(page.total)}` : ''}</button><button className={filter === 'unread' ? 'isActive' : ''} aria-pressed={filter === 'unread'} disabled={blocked} onClick={() => load('unread', 0, null, true)}>Новые</button></div><button className="miniButton inboxRefresh" aria-label="Обновить почту" title="Обновить почту" disabled={blocked} onClick={() => load(filter, 0, null, true)}><GameIcon name="refresh" size={17} /></button></div>
     {error && <div className="notice error inboxError" role="alert"><span>{error}</span><button type="button" className="miniButton" disabled={blocked} onClick={() => load(filter, pageIndex, cursors[pageIndex] ?? null)}>Повторить загрузку</button></div>}
     {feedback && <div className="notice" role="status">{feedback}</div>}
     {loading && <p className="inboxStatus" role="status">Загружаем сообщения…</p>}
-    {page && !page.items.length && <div className="inboxEmpty"><GameIcon name="mail" size={32} /><strong>{filter === 'unread' ? 'Все сообщения прочитаны' : 'Пока нет сообщений'}</strong><p>{filter === 'unread' ? 'Старые письма доступны в разделе «Все».' : 'Здесь появятся важные результаты и новости твоей колонии.'}</p>{filter === 'unread' && <button className="miniButton" disabled={blocked} onClick={() => load('all', 0, null, true)}>Открыть все сообщения</button>}</div>}
+    {page && !page.items.length && <div className="inboxEmpty"><GameIcon name="mail" size={32} /><strong>{filter === 'unread' ? 'Все сообщения прочитаны' : 'Пока нет сообщений'}</strong>{filter === 'unread' && <button className="miniButton" disabled={blocked} onClick={() => load('all', 0, null, true)}>Открыть все сообщения</button>}</div>}
     {page && page.items.length > 0 && <>
       <div className="inboxMessages">{page.items.map(item => <article className={`inboxMessage ${item.read_at ? 'isRead' : 'isUnread'}`} key={item.id}>
         <details><summary><span className="inboxMessageIcon"><GameIcon name={inboxMessageAppearance(item.kind).icon} size={21} /></span><span className="inboxMessageHeading"><strong>{item.title}</strong><span><time dateTime={item.created_at}>{dateLabel(item.created_at)}</time><span className={item.read_at ? 'inboxReadLabel' : 'inboxNewLabel'}>{item.read_at ? 'Прочитано' : 'Новое'}</span><span>{inboxMessageAppearance(item.kind).label}</span></span></span><GameIcon name="arrow" size={16} /></summary><div className="inboxMessageBody"><p>{item.body}</p>{!item.read_at && <button className="miniButton" disabled={blocked} onClick={() => markRead([item.id])}><GameIcon name="check" size={15} />Отметить прочитанным</button>}</div></details>
       </article>)}</div>
       {visibleUnread.length > 0 && <button className="miniButton inboxReadPage" disabled={blocked} onClick={() => markRead(visibleUnread)}>{reading ? 'Отмечаем…' : 'Отметить эту страницу прочитанной'}</button>}
       {(pageIndex > 0 || page.hasMore) && <nav className="inboxPagination" aria-label="Страницы почты"><button className="miniButton" disabled={blocked || pageIndex === 0} onClick={() => load(filter, pageIndex - 1, cursors[pageIndex - 1])}>Назад</button><span>Страница {pageIndex + 1}</span><button className="miniButton" disabled={blocked || !page.hasMore || !page.nextCursor} onClick={() => load(filter, pageIndex + 1, page.nextCursor)}>Далее</button></nav>}
-      <p className="inboxPageNote">Показано {page.items.length} сообщений. {filter === 'unread' ? `Непрочитанных: ${n(page.unread)}.` : `Всего: ${n(page.total)}.`}</p>
     </>}
+    <MechanicGuide title="Как отметить письма прочитанными" steps={[
+      'В открытом письме нажми «Отметить прочитанным». Сам просмотр сохраняет отметку «Новое».',
+      'Кнопка под списком отмечает только письма на этой странице.',
+      'Чтобы увидеть последние письма, нажми кнопку обновления рядом с фильтром.',
+    ]} />
   </section>;
 }

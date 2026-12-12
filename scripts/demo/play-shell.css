@@ -1,0 +1,18 @@
+html {scroll-padding-top:calc(70px + env(safe-area-inset-top,0px))}
+.playBar {position:sticky;top:0;z-index:42;padding:env(safe-area-inset-top,0px) 8px 0;background:#0a131d;border-bottom:1px solid #294153;color:#f1f8ff}
+.playRow {display:flex;align-items:center;gap:7px;min-height:60px;max-width:730px;margin:0 auto}
+.playRow>span {min-width:0;flex:1;font-size:12px;line-height:1.35;font-weight:600;color:#c5d5e6}
+.playRow button {border-radius:11px;border:1px solid #364d5d;min-height:44px;min-width:44px;padding:8px 12px;font-size:12px;line-height:1.3;font-weight:650;cursor:pointer;white-space:nowrap}
+.playRow button.playBoost {background:#9df2c7;color:#091c1b;border-color:#9df2c7}
+.playRow button.playReset {background:#142334;color:#f5f9fe}
+.playRow button:active {transform:translateY(1px)}
+.playRow button:focus-visible {outline:2px solid #a8d7ff;outline-offset:2px}
+.playNotice {position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);border:1px solid #35565a;color:#c3ffe0;background:#10292c;box-shadow:0 6px 16px #0005;font-size:12px;line-height:1.5;text-align:center;border-radius:12px;padding:8px 12px;width:max-content;max-width:min(94vw,540px);pointer-events:none}
+.playRoot .colonyApp>.sectionTabs {top:calc(60px + env(safe-area-inset-top,0px))}
+.playRoot .welcomeHero {position:relative}
+.playRoot .welcomeHero::after {content:"Демо обучения · без сохранения";position:absolute;top:12px;left:12px;max-width:calc(100% - 24px);z-index:2;background:#091622e8;border:1px solid #92b6d240;padding:7px 10px;border-radius:30px;font-size:11px;line-height:1.25;color:#e3f3ff}
+.playRoot .tabs .tab:nth-last-child(-n+2){opacity:.52}
+.demoFailed {line-height:1.5;margin:10vh auto;max-width:460px;padding:18px;border:1px solid #35565a;background:#132533;border-radius:15px}
+@media (max-width:410px){.playRow{gap:5px}.playRow .playReset{white-space:normal;max-width:68px}.playRow button{font-size:11px;padding:8px}.playRow>span{font-size:11px;overflow-wrap:anywhere}}
+
+.playRow>span>strong{display:block;color:#9df2c7;font-size:11px}

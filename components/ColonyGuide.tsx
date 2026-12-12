@@ -2,7 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
-import { BUILDINGS } from '@/lib/game/config';
+import { BuildingArt } from '@/components/BuildingArt';
+import { collectableFoundryJobs } from '@/lib/game/foundry';
+import { creditSource } from '@/lib/game/construction';
+import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
 import { durationText } from '@/lib/game/format';
 import type { ResearchConfig } from '@/lib/game/research';
 import { buildResearchPlan } from '@/lib/game/research-plan';
@@ -19,7 +22,6 @@ type Props = {
   onAction: (action: string) => void;
   onClaim: () => Promise<void>;
   onRefresh: () => void;
-  onHelp?: () => void;
   research?: {
     catalog: ResearchConfig[];
     completed: string[];
@@ -31,14 +33,15 @@ type Props = {
   focus?: 'research' | 'supplies';
   onFocusChange?: (focus: 'research' | 'supplies') => void;
   development?: {
-    resources: Record<string, unknown>; caps?: Record<string, unknown>; escrow?: Record<string, unknown>;
-    jobs?: readonly { building_id: string; parts_reward: unknown }[];
+    resources: Record<string, unknown>; oreRate?: number; scienceRate?: number; caps?: Record<string, unknown>; escrow?: Record<string, unknown>;
+    jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
     supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean;
+    expeditionsEnabled?: boolean; marketEnabled?: boolean;
   };
 };
 
-function Amounts({ value }: { value: GoalCost }) {
-  return <>{Object.entries(value).map(([resource, value]) => <GameAmount key={resource} resource={resource}>{Number(value).toLocaleString('ru-RU')}</GameAmount>)}</>;
+function Amounts({ value, showLabel }: { value: GoalCost; showLabel?: boolean }) {
+  return <>{Object.entries(value).map(([resource, value]) => <GameAmount key={resource} resource={resource} showLabel={showLabel}>{Number(value).toLocaleString('ru-RU')}</GameAmount>)}</>;
 }
 function preparationAction(buildings: readonly { type: string; status?: string }[], types: readonly string[]) {
   const sources = buildings.filter(building => types.includes(building.type));
@@ -55,17 +58,16 @@ function GoalNeeds({ budget, partial, onAction, buildings, storageResearch }: {
   const reservedStorage = limits.some(limit => limit.reserved > 0);
   const warehouseAction = preparationAction(buildings, ['warehouse']);
   return <div className="colonyGoalBudget">
-    <div><span>{partial ? 'Осталось доставить' : 'Стоимость ближайшего шага'}</span><strong><Amounts value={budget.cost} /></strong></div>
-    {missing ? <div className="colonyGoalMissing"><span>{partial ? 'Ещё накопить или произвести' : 'Не хватает'}</span><strong><Amounts value={budget.missing} /></strong></div> : <p>Ресурсов хватает. Остальные требования проверь в карточке действия.</p>}
+    <div><span>{partial ? 'Осталось доставить' : 'Стоимость'}</span><strong><Amounts value={budget.cost} /></strong></div>
+    {missing && <div className="colonyGoalMissing"><span>Не хватает</span><strong><Amounts value={budget.missing} /></strong></div>}
     {limits.length > 0 && <div className="colonyGoalCapacity" data-goal-storage>
       <strong><GameIcon name="warehouse" size={18} />{expandStorage ? 'Цель пока не помещается на складе' : 'Резерв продаж ограничивает запас'}</strong>
-      <p>Для оплаты шага нужно собрать его стоимость одновременно.</p>
       <div className="colonyGoalCapacityGap"><span>Не хватает вместимости</span><strong><Amounts value={budget.capacityMissing} /></strong></div>
       <div className="colonyGoalPreparation">
         {expandStorage && <button type="button" className="miniButton" onClick={() => onAction(warehouseAction)}>{warehouseAction === 'build' ? 'Найти склад в постройках' : 'Проверить склад'}<GameIcon name="arrow" size={14} /></button>}
         {reservedStorage && <button type="button" className="miniButton" onClick={() => onAction('market')}>К рынку<GameIcon name="arrow" size={14} /></button>}
       </div>
-      <details className="colonyGoalCapacityDetails"><summary>Почему не накопить больше<GameIcon name="arrow" size={14} /></summary>
+      <details className="colonyGoalCapacityDetails"><summary>Как увеличить запас<GameIcon name="arrow" size={14} /></summary>
         {limits.map(limit => <div className="colonyGoalCapacityRow" key={limit.resource}>
           <GameIcon name={limit.resource} size={18} />
           <dl><div><dt>Нужно для шага</dt><dd><GameAmount resource={limit.resource}>{limit.required.toLocaleString('ru-RU')}</GameAmount></dd></div>
@@ -75,7 +77,7 @@ function GoalNeeds({ budget, partial, onAction, buildings, storageResearch }: {
           </dl>
         </div>)}
         <p>{expandStorage ? 'Расширь склад или сравни другие способы увеличить вместимость. Ожидание добычи само по себе лимит не изменит.' : 'Полной вместимости хватает, но часть занята выставленными на продажу ресурсами.'}</p>
-        {reservedStorage && <p>На рынке открой «Мои» и проверь действующие продажи. Их резерв занимает место на складе; покупка ресурсов этот лимит не увеличивает.</p>}
+        {reservedStorage && <p>На рынке открой «Мои продажи». Выставленные ресурсы занимают место на складе до продажи.</p>}
         {expandStorage && storageResearch && <><p>«{storageResearch.name}»: {storageResearch.effectText}. Проверь, достаточно ли этого для цели.</p><button type="button" className="miniButton" onClick={() => onAction(`research:${storageResearch.key}`)}>Сравнить технологию хранения<GameIcon name="arrow" size={14} /></button></>}
       </details>
     </div>}
@@ -97,12 +99,60 @@ function GoalNeeds({ budget, partial, onAction, buildings, storageResearch }: {
 
 const FALLBACKS: Record<string, { action: string; label: string; why: string; hint: string; building?: string }> = {
   welcome: { action: 'city', label: 'Показать город', why: 'Стартовый резерв поможет запустить первое производство.', hint: 'Забери резерв, затем выберем место для литейного цеха.' },
-  build_foundry: { action: 'build_foundry', label: 'Показать литейный цех', why: 'Детали нужны для улучшения базы. Цех превращает в них руду и энергию.', hint: 'Выбери свободную клетку, сравни связи с соседями и нажми «Построить здесь».', building: 'foundry' },
-  first_smelt: { action: 'production', label: 'Показать производство', why: 'Первая партия деталей откроет путь к улучшениям и новым зданиям.', hint: 'В панели производства выбери цех и запусти один цикл плавки.', building: 'foundry' },
-  build_trade_hub: { action: 'build_trade_hub', label: 'Показать торговый узел', why: 'Торговля превращает лишние ресурсы в кредиты для развития.', hint: 'Выбери место для торгового узла на карте.', building: 'trade_hub' },
-  first_contract: { action: 'contracts', label: 'Показать контракты', why: 'Контракты дают колонии первые доходы от продажи ресурсов.', hint: 'Выбери доступный NPC-контракт и обменяй указанные ресурсы на кредиты.', building: 'trade_hub' },
+  build_foundry: { action: 'build_foundry', label: 'Выбрать место', why: 'Детали нужны для улучшения базы. Цех превращает в них руду и энергию.', hint: 'Выбери свободную клетку, сравни связи с соседями и нажми «Построить здесь».', building: 'foundry' },
+  first_smelt: { action: 'production', label: 'К цехам', why: 'Первая партия деталей откроет путь к улучшениям и новым зданиям.', hint: 'В панели производства выбери цех и запусти один цикл плавки.', building: 'foundry' },
+  build_trade_hub: { action: 'build_trade_hub', label: 'Выбрать место', why: 'Торговля превращает лишние ресурсы в кредиты для развития.', hint: 'Выбери место для торгового узла на карте.', building: 'trade_hub' },
+  first_contract: { action: 'contracts', label: 'К контрактам', why: 'Контракты дают колонии первые доходы от продажи ресурсов.', hint: 'В разделе «Поставки» выбери контракт и обменяй ресурсы на кредиты.', building: 'trade_hub' },
   hq2: { action: 'upgrade_hq', label: 'Показать улучшение центра', why: 'Следующий уровень центра колонии открывает исследовательский центр и технологии.', hint: 'Открой центр колонии на карте и начни улучшение.', building: 'hq' },
 };
+
+const LESSONS: Record<string, { purpose: string; done: string; art?: string; icon?: string }> = {
+  welcome: { purpose: '', done: 'Запас для первого цеха', icon: 'gift' },
+  build_foundry: { purpose: 'Цех превращает руду и энергию в детали.', done: 'Литейный цех готов', art: 'foundry' },
+  first_smelt: { purpose: 'Детали пригодятся для торгового узла.', done: 'Первая плавка запущена', icon: 'parts' },
+  build_trade_hub: { purpose: 'Откроются контракты за кредиты.', done: 'Торговый узел готов', art: 'trade_hub' },
+  first_contract: { purpose: 'Обменяй руду или детали на кредиты.', done: 'Первый контракт выполнен', icon: 'contracts' },
+  hq2: { purpose: 'Откроется исследовательский центр.', done: 'База достигла уровня 2', art: 'hq' },
+};
+
+function partsArrival(missing: number, buildings: Props['buildings'], development: Props['development']) {
+  if (!missing || !development?.jobs?.length) return null;
+  const foundries = new Set(buildings.filter(b => b.type === 'foundry').map(b => b.id));
+  const jobs = development.jobs.filter(job => foundries.has(job.building_id) && Number(job.parts_reward) > 0)
+    .sort((a, b) => Date.parse(a.completes_at) - Date.parse(b.completes_at) || String(a.id).localeCompare(String(b.id)));
+  const capacity = Number(development.caps?.parts ?? Infinity) - Number(development.escrow?.parts ?? 0)
+    - Number(development.resources.parts ?? 0);
+  let incoming = 0;
+  // A cycle must fit in full. An earlier, oversized batch can be skipped by the server.
+  for (const job of collectableFoundryJobs(jobs, capacity)) {
+    incoming += Number(job.parts_reward);
+    if (incoming >= missing) return { incoming, endsAt: job.completes_at, buildingId: job.building_id };
+  }
+  return null;
+}
+
+function oreRecovery(budget: ReturnType<typeof goalBudget>, buildings: Props['buildings'], rate?: number) {
+  const missing = budget.missing.ore;
+  if (!missing) return null;
+  const limit = budget.storageLimits.find(item => item.resource === 'ore');
+  if (limit && limit.required > limit.capacity) {
+    return { action: preparationAction(buildings, ['warehouse']), label: 'Проверить склад',
+      note: 'Руда для этого шага не помещается на складе. Проверь его вместимость.' };
+  }
+  if (limit) {
+    return { action: 'sales', label: 'К моим продажам',
+      note: 'Часть склада занята товарами на рынке. Проверь свои продажи.' };
+  }
+  const action = preparationAction(buildings, ['mine', 'deep_mine']);
+  if (action === 'build') {
+    return { action, label: 'К постройкам', note: 'Для добычи руды нужна шахта.' };
+  }
+  const mining = buildings.some(b => (b.type === 'mine' || b.type === 'deep_mine') && b.status === 'active');
+  const note = !mining ? 'Добыча начнётся после завершения работ в шахте.'
+    : rate && Number.isFinite(rate) && rate > 0 ? `При текущей добыче руды хватит примерно через ${durationText(3600 * missing / rate)}`
+    : 'Руда поступает автоматически. Проверь добычу в шахте.';
+  return { action, label: 'К добыче', note };
+}
 
 function text(value: unknown, fallback: string) { return typeof value === 'string' && value.trim() ? value : fallback; }
 function remainingTime(endsAt: unknown, now: number) {
@@ -112,7 +162,7 @@ function remainingTime(endsAt: unknown, now: number) {
   if (!seconds) return 'Время вышло. Проверь готовность здания.';
   return `Осталось ${durationText(seconds)}`;
 }
-export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, onHelp, research, plannedResearchKey, focus = 'research', onFocusChange, development }: Props) {
+export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, research, plannedResearchKey, focus = 'research', onFocusChange, development }: Props) {
   const id = useId();
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -131,6 +181,13 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const locked = busy || submitting;
   const hq = buildings.find((building) => building.type === 'hq');
   const hqLevel = Number(hq?.level ?? 1);
+  const tutorialCost = completed || canClaim || pending ? null
+    : current?.key === 'build_foundry' ? BUILDINGS.foundry.baseBuildCost
+    : current?.key === 'build_trade_hub' ? BUILDINGS.trade_hub.baseBuildCost
+    : current?.key === 'hq2' ? hq?.nextUpgrade?.cost ?? HQ_UPGRADES[2].cost : null;
+  const needs = development && tutorialCost ? goalBudget({ ...development, buildings, cost: tutorialCost }) : null;
+  const arrival = partsArrival(needs?.missing.parts ?? 0, buildings, development);
+  const due = Date.parse(pending?.completes_at ?? arrival?.endsAt ?? '');
   const labs = buildings.filter((building) => building.type === 'research_lab').sort((a, b) => Number(b.level) - Number(a.level));
   const lab = labs.find((building) => building.status === 'active') ?? labs[0];
   const labStatus = research?.labStatus ?? lab?.status ?? 'missing';
@@ -142,13 +199,18 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const otherBuildingPending = ['building', 'upgrading'].includes(logistics?.status ?? '') || ['building', 'upgrading'].includes(expeditionCenter?.status ?? '');
 
   useEffect(() => {
-    if (!pending && !(completed && (currentResearch || labPending || hq?.status === 'upgrading' || otherBuildingPending))) return;
+    if (!pending && !Number.isFinite(due) && !(completed && (currentResearch || labPending || hq?.status === 'upgrading' || otherBuildingPending))) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [pending?.id, pending?.completes_at, completed, currentResearch?.research_key, currentResearch?.completes_at, labPending?.id, labPending?.completes_at, hq?.status, hq?.completes_at, otherBuildingPending, logistics?.id, logistics?.completes_at, expeditionCenter?.id, expeditionCenter?.completes_at]);
+  }, [due, pending?.id, pending?.completes_at, completed, currentResearch?.research_key, currentResearch?.completes_at, labPending?.id, labPending?.completes_at, hq?.status, hq?.completes_at, otherBuildingPending, logistics?.id, logistics?.completes_at, expeditionCenter?.id, expeditionCenter?.completes_at]);
 
-  useEffect(() => { setFeedback((previous) => previous?.error ? null : previous); }, [step]);
+  useEffect(() => {
+    if (!feedback || feedback.error) return;
+    const timeout = window.setTimeout(() => setFeedback(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
+  useEffect(() => { setFeedback(previous => previous?.error ? null : previous); }, [step]);
 
   async function claim() {
     if (locked || submitGuard.current || !canClaim) return;
@@ -157,7 +219,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     setFeedback(null);
     try {
       await onClaim();
-      setFeedback({ text: 'Награда получена. Можно двигаться дальше.', error: false });
+      setFeedback({ text: 'Награда получена', error: false });
     } catch (cause) {
       setFeedback({ text: cause instanceof Error ? cause.message : 'Не удалось получить награду. Попробуй ещё раз.', error: true });
     } finally {
@@ -172,9 +234,14 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const completedKeys = Array.isArray(research?.completed) ? research.completed : [];
   const completedSet = new Set(completedKeys);
   const activeTechnology = catalog.find((item) => item.key === currentResearch?.research_key);
-  const suggestedKey = ['basic_theory', 'expedition_protocols', 'deep_navigation', 'thermal_recovery', 'extraction_ai', 'deep_drilling']
-    .find(key => catalog.some(item => item.key === key) && !completedSet.has(key))
-    ?? catalog.find(item => !completedSet.has(item.key))?.key;
+  const expeditionsEnabled = development?.expeditionsEnabled !== false;
+  const suggestions = catalog.filter(item => !completedSet.has(item.key)
+    && (expeditionsEnabled || item.branch !== 'exploration')
+    && (development?.marketEnabled !== false || item.unlockFeature !== 'market'));
+  const priority = expeditionsEnabled
+    ? ['basic_theory', 'expedition_protocols', 'deep_navigation', 'thermal_recovery', 'extraction_ai', 'deep_drilling']
+    : ['basic_theory', 'extraction_ai', 'solar_lattice', 'compact_storage', 'deep_drilling', 'thermal_recovery'];
+  const suggestedKey = priority.find(key => suggestions.some(item => item.key === key)) ?? suggestions[0]?.key;
   const targetKey = plannedResearchKey ?? suggestedKey;
   const plan = targetKey && !completedSet.has(targetKey)
     ? buildResearchPlan(targetKey, catalog, completedKeys, currentResearch?.research_key) : null;
@@ -191,10 +258,10 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const nextWaiting: { title: string; endsAt: unknown; kind: 'building' | 'research' }[] = [];
 
   if (hqLevel < BUILDINGS.research_lab.unlockHq) {
-    nextTitle = 'Открой научное развитие';
+    nextTitle = `Улучши базу до уровня ${BUILDINGS.research_lab.unlockHq}`;
     nextWhy = `База уровня ${BUILDINGS.research_lab.unlockHq} открывает исследовательский центр и первые технологии.`;
     nextAction = 'upgrade_hq';
-    nextLabel = 'Показать центр колонии';
+    nextLabel = 'Открыть базу';
     nextHint = 'Сверь стоимость улучшения с запасами колонии.';
     if (hq?.status === 'upgrading') {
       nextHint = 'Улучшение уже запущено. После завершения можно будет построить исследовательский центр.';
@@ -240,33 +307,33 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     nextAction = `research:${plannedResearchKey}`;
     nextLabel = target?.unlockBuilding || target?.unlockRecipe || target?.unlockFeature ? 'Использовать технологию' : 'Сменить цель';
   } else if (!plannedResearchKey && completedSet.has('basic_theory') && hqLevel >= 3 && development?.supplyGoal && logistics?.status !== 'active') {
-    nextTitle = logistics ? 'Логистика готовится к работе' : 'Дай производству долгосрочную цель';
+    nextTitle = logistics ? `Логистический центр ${logistics.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй логистический центр';
     nextWhy = 'Логистический центр открывает проекты: поставляй произведённые ресурсы и получай кредиты, науку и титулы по этапам.';
     nextHint = logistics ? 'Поставки начнутся после завершения работ. Уже принятые поставки сохраняются.' : 'Это один из вариантов развития. Другую цель можно выбрать в исследованиях.';
     nextAction = logistics ? 'supplies' : 'build_logistics';
-    nextLabel = logistics ? 'Проверить логистику' : 'К логистическому центру';
+    nextLabel = logistics ? 'К поставкам' : 'Выбрать место';
     if (logistics) nextWaiting.push({ title: 'Логистический центр', endsAt: logistics.completes_at, kind: 'building' });
   } else if (!plannedResearchKey && completedSet.has('basic_theory') && development?.supplyGoal && !development.supplyGoal.completed && logistics?.status === 'active') {
     nextTitle = 'Выпусти ресурсы для проекта';
     nextWhy = development.supplyGoal.description;
     nextHint = 'Выбери «Снабжение» выше: увидишь, сколько ещё доставить и какая часть деталей уже оплачена в очередях.';
     nextAction = 'supplies'; nextLabel = 'Выбрать этап';
-  } else if (!plannedResearchKey && completedSet.has('expedition_protocols') && expeditionCenter?.status !== 'active') {
-    nextTitle = expeditionCenter ? 'Центр экспедиций готовится' : 'Используй экспедиционные протоколы';
+  } else if (!plannedResearchKey && expeditionsEnabled && completedSet.has('expedition_protocols') && expeditionCenter?.status !== 'active') {
+    nextTitle = expeditionCenter ? `Центр экспедиций ${expeditionCenter.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй центр экспедиций';
     nextWhy = 'Работающий центр позволяет отправлять аппараты за ресурсами, наукой и артефактами. Открытая технология сама не строит здание.';
     nextHint = 'Сначала проверь строительство центра, затем выбери маршрут. Запуск экспедиции оплачивается отдельно.';
-    nextAction = expeditionCenter ? 'expeditions' : 'build_expedition_center'; nextLabel = expeditionCenter ? 'К экспедициям' : 'К центру экспедиций';
+    nextAction = expeditionCenter ? 'expeditions' : 'build_expedition_center'; nextLabel = expeditionCenter ? 'К экспедициям' : 'Выбрать место';
     if (expeditionCenter) nextWaiting.push({ title: 'Центр экспедиций', endsAt: expeditionCenter.completes_at, kind: 'building' });
   } else if (plan?.next) {
-    nextEyebrow = plannedResearchKey ? 'План развития' : 'Вариант развития';
-    nextTitle = `Следующая цель: ${plan.target.name}`;
-    nextWhy = plan.target.effectText;
+    nextEyebrow = plannedResearchKey && plan.next.key !== plan.target.key ? `К цели «${plan.target.name}»` : plannedResearchKey ? 'План развития' : 'Вариант развития';
+    nextTitle = plan.next.name;
+    nextWhy = plan.next.key === plan.target.key ? plan.target.effectText : `Цель «${plan.target.name}». ${plan.target.effectText}`;
     nextHint = hqLevel < plan.next.unlockHq ? `Следующий шаг — «${plan.next.name}». Для него нужна база уровня ${plan.next.unlockHq}.`
       : labLevel < plan.next.labLevel ? `Следующий шаг — «${plan.next.name}». Нужен исследовательский центр уровня ${plan.next.labLevel}.`
       : plan.next.key === plan.target.key ? 'Предыдущие технологии изучены. Посмотри стоимость и запусти исследование, когда хватит ресурсов.'
       : `Сначала изучи «${plan.next.name}». Это следующий шаг на пути к выбранной цели.`;
     nextAction = `research:${plan.next.key}`;
-    nextLabel = 'К следующему шагу';
+    nextLabel = 'К технологии';
     if (hqLevel < plan.next.unlockHq) {
       nextTitle = `Улучши базу до уровня ${plan.next.unlockHq}`;
       nextAction = 'upgrade_hq';
@@ -303,9 +370,9 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <div className="colonyNextStepMain"><div className="colonyNextStepHeading"><span className="onboardingEyebrow">{supplyGoal.name} · {supplyGoal.completed ? 'Завершён' : `Этап ${supplyGoal.stageIndex + 1}/${supplyGoal.stages.length}`}</span><h2 id={`${id}-title`}>{supplyGoal.completed ? 'Выбери следующую цель колонии' : supplyGoal.ready ? 'Награда этапа готова' : stage?.name ?? 'Продолжи проект снабжения'}</h2></div>
           <button type="button" className="action secondary colonyNextStepAction" disabled={locked} onClick={() => onAction(preparingParts && !supplyGoal.ready && !supplyGoal.completed ? 'production' : 'supplies')}>{supplyGoal.completed ? 'Выбрать проект' : supplyGoal.ready ? 'К награде этапа' : preparingParts ? 'К производству' : 'К поставке'}<GameIcon name="arrow" size={16} /></button>
         </div>
-        <p className="colonyNextStepWhy">{supplyGoal.completed ? 'Все этапы этого проекта закрыты. Можно выбрать другой проект или вернуться к технологиям.' : supplyGoal.description}</p>
         {stage && <div className="colonyGoalReward"><span>Награда этапа</span><strong>{(['credits', 'science', 'crystals'] as const).filter(resource => stage.reward[resource] > 0).map(resource => <GameAmount key={resource} resource={resource}>{stage.reward[resource].toLocaleString('ru-RU')}</GameAmount>)}{stage.reward.cosmeticIds.length > 0 && <span><GameIcon name="trophy" size={14} />Памятный титул</span>}</strong></div>}
-        {!supplyGoal.completed && !supplyGoal.ready && <><GoalNeeds budget={budget} partial onAction={onAction} buildings={buildings} /><p className="colonyGoalHint">Поставки принимаются частями; доставленное сохранится без срока.</p>{development.supplyUnlocked === false && <p className="colonyGoalStorage">Новые поставки ждут работающий логистический центр и центр колонии ур. 3. Уже готовая награда доступна в проекте.</p>}</>}
+        {!supplyGoal.completed && !supplyGoal.ready && <><GoalNeeds budget={budget} partial onAction={onAction} buildings={buildings} />{development.supplyUnlocked === false && <p className="colonyGoalStorage">Нужны работающий логистический центр и база ур. 3.</p>}
+          <details className="gameDetails"><summary>Условия поставки</summary><p>{supplyGoal.description}</p><p>Можно доставлять частями. Срока сдачи нет.</p></details></>}
       </section>;
     }
     const waiting = nextWaiting[0];
@@ -324,35 +391,103 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         if (next && !completedSet.has(next.key)) nextCost = { science: next.science, ...next.cost };
       }
     }
+    const budget = nextCost && development ? goalBudget({ cost: nextCost, ...development, buildings }) : null;
+    let primary = { action: nextAction, label: actionLabel };
+    let preparation = '';
+    if (budget && nextAction === 'build_lab') {
+      const queued = partsArrival(budget.missing.parts ?? 0, buildings, development);
+      if (budget.storageLimits.length) {
+        const expand = budget.storageLimits.some(limit => limit.required > limit.capacity);
+        primary = expand ? { action: preparationAction(buildings, ['warehouse']), label: 'Проверить склад' }
+          : { action: 'sales', label: 'К моим продажам' };
+      } else if (queued) {
+        primary = { action: `queue:${queued.buildingId}`, label: 'К очереди' };
+        preparation = 'Детали уже в плавке. Дождись выдачи на склад.';
+      } else if (budget.missing.parts) {
+        primary = { action: 'production', label: 'К цехам' };
+        preparation = budget.partsToProduce > 0
+          ? 'В цехе можно рассчитать партию для стройки.' : 'Проверь, хватит ли места для готовой партии.';
+      } else if (budget.missing.credits) {
+        primary = creditSource(buildings);
+      } else if (budget.missing.ore) {
+        const recovery = oreRecovery(budget, buildings, development?.oreRate);
+        if (recovery) { primary = recovery; preparation = recovery.note; }
+      }
+    } else if (budget?.missing.science && development?.scienceRate && development.scienceRate > 0) {
+      preparation = `При текущей скорости науки хватит примерно через ${durationText(3600 * budget.missing.science / development.scienceRate)}`;
+    }
     return <section className="card colonyGuide colonyGuideComplete colonyNextStep" aria-labelledby={`${id}-title`}>
       {focusControl}
       <div className="colonyNextStepMain">
         <div className="colonyNextStepHeading"><span className="onboardingEyebrow">{nextEyebrow}</span><h2 id={`${id}-title`}>{nextTitle}</h2>
           {waiting && <span className="colonyNextStepTimer" role="timer" aria-live="off" aria-label={`${waiting.title}: ${waitingReady ? 'Готово к проверке' : remainingTime(waiting.endsAt, now)}`}><GameIcon name={waiting.kind === 'research' ? 'research' : 'clock'} size={14} />{waitingReady ? 'Готово к проверке' : remainingTime(waiting.endsAt, now)}</span>}
         </div>
-        <button className="action secondary colonyNextStepAction" type="button" disabled={locked} onClick={refreshAction ? onRefresh : () => onAction(nextAction)}>{actionLabel}<GameIcon name={refreshAction ? 'refresh' : 'arrow'} size={16} /></button>
+        <button className="action secondary colonyNextStepAction" type="button" disabled={locked} onClick={refreshAction ? onRefresh : () => onAction(primary.action)}>{primary.label}<GameIcon name={refreshAction ? 'refresh' : 'arrow'} size={16} /></button>
       </div>
-      <p className="colonyNextStepWhy">{nextWhy}</p>
-      {nextCost && development && <GoalNeeds budget={goalBudget({ cost: nextCost, ...development, buildings })} onAction={onAction} buildings={buildings}
+      {preparation && <p className="colonyGoalStorage">{preparation}</p>}
+      {budget && <GoalNeeds budget={budget} onAction={onAction} buildings={buildings}
         storageResearch={catalog.find(item => item.key === 'compact_storage' && !completedSet.has(item.key))} />}
-      <details className="colonyNextStepDetails"><summary>План действий</summary><p className="colonyGuideHint">{nextHint}</p>
+      <details key={nextAction} className="gameDetails"><summary>План действий</summary>
+        <p>{nextWhy}</p>
+        <p>{nextHint}</p>
         {nextWaiting.slice(1).map((item, index) => <p className="colonyNextStepExtraTimer" key={`${item.kind}-${index}`}><GameIcon name="clock" size={14} />{item.title}: {remainingTime(item.endsAt, now)}</p>)}
       </details>
     </section>;
   }
   const rewards = Object.entries(current?.reward ?? {}).filter(([resource, amount]) => resource !== 'cosmeticId' && typeof amount === 'number' && amount > 0);
-  const labels: Record<string, string> = { ore: 'руды', energy: 'энергии', parts: 'деталей', credits: 'кредитов', crystals: 'кристаллов', science: 'науки' };
+  const lesson = LESSONS[current?.key];
+  const title = canClaim && lesson ? lesson.done : pending ? pending.status === 'upgrading' ? 'База улучшается'
+    : current?.key === 'build_foundry' ? 'Цех строится' : 'Торговый узел строится' : text(current?.title, 'Развивай колонию');
+  const hint = text(current?.hint, FALLBACKS[current?.key]?.hint ?? text(current?.description, fallback.hint));
+  const missing = needs && Object.keys(needs.missing).length > 0;
+  const partsShort = (needs?.missing.parts ?? 0) > 0;
+  const recovery = needs && !partsShort && !needs.missing.credits ? oreRecovery(needs, buildings, development?.oreRate) : null;
+  const waitFinished = Number.isFinite(due) && now >= due;
+  const { action, label } = pending ? { action: 'city', label: 'На карте' }
+    : arrival ? { action: `queue:${arrival.buildingId}`, label: 'К очереди' }
+    : partsShort ? { action: 'production', label: 'К цехам' }
+    : needs?.missing.credits ? creditSource(buildings)
+    : recovery ?? { action: current?.key === 'first_smelt' ? 'first_smelt' : text(current?.action, fallback.action),
+        label: text(current?.actionLabel, fallback.label) };
 
-  return <section className="card colonyGuide" aria-labelledby={`${id}-title`} aria-busy={submitting}>
-    <div className="colonyGuideTop"><span className="onboardingEyebrow">Первые шаги</span><div><span className="colonyGuideCount" aria-label={`Шаг ${step + 1} из ${total}`}>{step + 1} / {total}</span>{onHelp && <button className="colonyGuideHelp" type="button" onClick={onHelp} aria-label="Как играть в COLONY"><GameIcon name="help" size={20} /></button>}</div></div>
-    <h2 id={`${id}-title`}>{text(current?.title, 'Развивай колонию')}</h2>
-    <p className="colonyGuideWhy">{text(current?.why, fallback.why)}</p>
-    {!canClaim && <p className="colonyGuideHint">{text(current?.hint, FALLBACKS[current?.key]?.hint ?? text(current?.description, fallback.hint))}</p>}
-    {pending && !canClaim && <div className="colonyGuidePending"><GameIcon name="clock" size={19} /><div><strong>{pending.status === 'upgrading' ? 'Улучшение идёт…' : 'Строительство идёт…'}</strong><span role="timer" aria-live="off">{remainingTime(pending.completes_at, now)}</span></div><button className="miniButton" type="button" disabled={locked} onClick={onRefresh}>Проверить</button></div>}
-    <div className="colonyGuideRewards"><span>{canClaim ? 'Готово. Твоя награда:' : 'Награда за шаг:'}</span><div>{rewards.map(([resource, amount]) => <span key={resource} title={labels[resource] ?? resource} aria-label={`${amount} ${labels[resource] ?? resource}`}><GameIcon name={resource} size={15} />{Number(amount).toLocaleString('ru-RU')}</span>)}{current?.reward?.cosmeticId && <span><GameIcon name="star" size={15} />Предмет оформления</span>}</div></div>
+  return <section className="card colonyGuide tutorialStep" aria-labelledby={`${id}-title`} aria-busy={submitting}>
+    <div className="tutorialProgress" aria-hidden="true">
+      {TUTORIAL_STEPS.map((item, index) => <i key={item.key} className={index < step || (index === step && canClaim) ? 'done' : index === step ? 'current' : ''} />)}
+    </div>
+    <div className="tutorialHeading">
+      <span className="tutorialArt" aria-hidden="true">{lesson?.art ? <BuildingArt type={lesson.art} /> : <GameIcon name={lesson?.icon ?? 'target'} size={27} />}</span>
+      <div>
+        <h2 id={`${id}-title`}>{title}</h2>
+        {!canClaim && !pending && !arrival && lesson?.purpose && <span className="tutorialPurpose">{recovery?.note ?? lesson.purpose}</span>}
+      </div>
+      <span className="colonyGuideCount" aria-label={`Шаг ${step + 1} из ${total}`}>{step + 1}/{total}</span>
+    </div>
+    {missing && <div className="tutorialMissing"><span>Не хватает</span><strong><Amounts value={needs.missing} showLabel /></strong></div>}
+    {(pending || arrival) && !canClaim && <div className="colonyGuidePending">
+      <GameIcon name="clock" size={18} />
+      <div>{arrival && <strong>В плавке <GameAmount resource="parts">+{arrival.incoming}</GameAmount></strong>}
+        <span role="timer" aria-live="off">{waitFinished ? 'Время вышло' : remainingTime(pending?.completes_at ?? arrival?.endsAt, now)}</span>
+      </div>
+      <button className="miniButton" type="button" disabled={locked} onClick={onRefresh}>{waitFinished ? 'Обновить' : 'Проверить'}</button>
+    </div>}
+    <div className="colonyGuideRewards">
+      <span>{step === 0 ? 'Получишь' : 'Награда'}</span>
+      <div>
+        {rewards.map(([resource, amount]) => <GameAmount key={resource} resource={resource} showLabel>+{Number(amount).toLocaleString('ru-RU')}</GameAmount>)}
+        {current?.reward?.cosmeticId && <span><GameIcon name="star" size={15} />Предмет оформления</span>}
+      </div>
+    </div>
     <div className="colonyGuideActions">
-      {canClaim ? <button className="action colonyGuideClaim" type="button" disabled={locked} onClick={() => void claim()}>{submitting ? 'Получаем награду…' : step === 0 ? 'Начать развитие' : 'Забрать награду и продолжить'}<GameIcon name={step === 0 ? 'arrow' : 'check'} size={18} /></button>
-          : <button className="action secondary" type="button" disabled={locked} onClick={() => onAction(pending ? 'city' : text(current?.action, fallback.action))}>{pending ? 'Показать на карте' : text(current?.actionLabel, fallback.label)}<GameIcon name="arrow" size={17} /></button>}
+      {canClaim ? <button className="action colonyGuideClaim" type="button" disabled={locked} onClick={() => void claim()}>
+        {submitting ? 'Получаем…' : step === 0 ? 'Забрать запас' : 'Забрать награду'}<GameIcon name="check" size={18} />
+      </button> : <button className="action" type="button" disabled={locked} onClick={() => onAction(action)}>
+        {label}<GameIcon name="arrow" size={17} />
+      </button>}
+      {!canClaim && !pending && !arrival && <details className="gameDetails tutorialHint" key={step}>
+        <summary>Подсказка</summary>
+        <p>{text(current?.why, fallback.why)}</p>
+        <p>{recovery ? `Когда руды хватит, здесь появится кнопка «${text(current?.actionLabel, fallback.label)}».` : hint}</p>
+      </details>}
     </div>
     {feedback && <div className={`notice onboardingFeedback${feedback.error ? ' error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</div>}
   </section>;

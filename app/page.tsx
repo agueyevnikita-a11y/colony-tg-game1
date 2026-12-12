@@ -21,8 +21,9 @@ import { InboxPanel } from '@/components/InboxPanel';
 import { AlliancePanel } from '@/components/AlliancePanel';
 import { AllianceCompetitionPanel } from '@/components/AllianceCompetitionPanel';
 import { BuildingArt } from '@/components/BuildingArt';
-import { ResourceBar } from '@/components/ResourceBar';
+import { ResourceBar, ResourceSummary } from '@/components/ResourceBar';
 import { ConstructionStatus } from '@/components/ConstructionStatus';
+import { InviteEntry, PublicAccessNotice } from '@/components/ColonyAccess';
 import { ColonyWelcome } from '@/components/ColonyWelcome';
 import { SupportContact } from '@/components/SupportContact';
 import { ColonyGuide } from '@/components/ColonyGuide';
@@ -40,7 +41,7 @@ import { ArtifactsPanel, type ArtifactCollectionFocus } from '@/components/Artif
 import { MarketPanel } from '@/components/MarketPanel';
 import { SectionTabs } from '@/components/SectionTabs';
 import { SectionAtmosphere } from '@/components/SectionAtmosphere';
-import { MechanicsHelp } from '@/components/MechanicsHelp';
+import { MechanicsHelp, type HelpTopic } from '@/components/MechanicsHelp';
 import { CosmeticsShop } from '@/components/CosmeticsShop';
 import { ColonyIdentity } from '@/components/CosmeticAppearance';
 import { AudioSettings, useColonyMedia } from '@/components/AudioSettings';
@@ -48,6 +49,9 @@ import { ColonyProfilePanel, NotificationSettings, FeedbackPanel } from '@/compo
 import { primeColonyAudioFromGesture, playColonySound } from '@/lib/client/colony-audio';
 import './front.css';
 import type { FoundryLink, FoundryMode, FoundryRecipeKey } from '@/lib/game/foundry';
+import { constructionQueue, creditSource } from '@/lib/game/construction';
+import { goalBudget } from '@/lib/game/goal-budget';
+import { buildTimeSec } from '@/lib/game/economy';
 import { PRODUCTS } from '@/lib/game/config';
 import { calculateComfort, comfortPlacementGain } from '@/lib/game/comfort';
 import { cityActionItems } from '@/lib/game/city-actions';
@@ -60,24 +64,31 @@ import { usePremiumPurchaseHold } from '@/lib/client/use-premium-purchase-hold';
 import { recoverShopPurchases } from '@/lib/client/shop-recovery';
 import { APP_VERSION } from '@/lib/version';
 import { useGameConnection } from '@/lib/client/use-game-connection';
+import { useCompletionRefresh } from '@/lib/client/use-completion-refresh';
 import { useMissionReadiness } from '@/lib/client/use-mission-readiness';
 import { RequestCancelled } from '@/lib/client/requests';
 import { botAppLink, cityStartTarget, playerStartParam, shareTelegramLink, supportsTelegram, telegramHeaders } from '@/lib/client/telegram';
 
+type MapSite = { owner: string; x: number; y: number };
 type Tab = 'city' | 'build' | 'market' | 'missions' | 'shop' | 'social';
 const botLink = botAppLink(process.env.NEXT_PUBLIC_BOT_USERNAME);
-const SECTION_TITLES: Record<Tab, { title: string; hint: string }> = {
-  city: { title: 'COLONY', hint: 'Твой город и производство' },
-  build: { title: 'Развитие', hint: 'Технологии и новые постройки' },
-  market: { title: 'Рынок', hint: 'Обмен ресурсами между колониями' },
-  missions: { title: 'Задания', hint: 'Цели и награды колонии' },
-  shop: { title: 'Магазин', hint: 'Оформление твоей колонии' },
-  social: { title: 'Связи', hint: 'Профиль, альянс и другие колонии' },
+const SECTION_TITLES: Record<Tab, string> = {
+  city: 'Город', build: 'Развитие', market: 'Рынок', missions: 'Задания', shop: 'Магазин', social: 'Связи',
 };
+const HELP_TOPICS: Partial<Record<Tab, Record<string, HelpTopic>>> = {
+  city: { map: 'city', production: 'production', contracts: 'supplies', events: 'events', decor: 'comfort' },
+  build: { buildings: 'city', research: 'research', expeditions: 'expeditions', artifacts: 'expeditions' },
+  social: { friends: 'friends', alliance: 'alliance', rating: 'alliance' },
+};
+function sectionHelp(tab: Tab, subsection: string): HelpTopic {
+  if (tab === 'market') return 'trade';
+  if (tab === 'missions' || tab === 'shop') return tab;
+  return HELP_TOPICS[tab]?.[subsection] ?? 'resources';
+}
 const SUBSECTIONS: Record<Tab, { key: string; label: string; icon?: string }[]> = {
   city: [{ key: 'map', label: 'Карта', icon: 'map' }, { key: 'production', label: 'Цеха', icon: 'foundry' }, { key: 'contracts', label: 'Поставки', icon: 'contracts' }, { key: 'events', label: 'События', icon: 'events' }, { key: 'decor', label: 'Декор', icon: 'decor' }],
   build: [{ key: 'research', label: 'Исследования', icon: 'research' }, { key: 'buildings', label: 'Постройки', icon: 'build' }, { key: 'expeditions', label: 'Экспедиции', icon: 'rocket' }, { key: 'artifacts', label: 'Артефакты', icon: 'artifact_lens' }],
-  market: [{ key: 'buy', label: 'Купить', icon: 'buy' }, { key: 'sell', label: 'Продать', icon: 'sell' }, { key: 'mine', label: 'Мои ордера', icon: 'orders' }, { key: 'prices', label: 'Цены', icon: 'chart' }],
+  market: [{ key: 'buy', label: 'Купить', icon: 'buy' }, { key: 'sell', label: 'Продать', icon: 'sell' }, { key: 'mine', label: 'Мои продажи', icon: 'orders' }, { key: 'prices', label: 'Цены', icon: 'chart' }],
   missions: [{ key: 'daily', label: 'Сегодня', icon: 'missions' }, { key: 'weekly', label: 'Неделя', icon: 'clock' }, { key: 'achievements', label: 'Достижения', icon: 'trophy' }, { key: 'season', label: 'Сезон', icon: 'star' }],
   shop: [{ key: 'offers', label: 'Предложения', icon: 'shop' }, { key: 'collection', label: 'Моё оформление', icon: 'palette' }],
   social: [{ key: 'profile', label: 'Профиль', icon: 'city' }, { key: 'alliance', label: 'Альянс', icon: 'social' }, { key: 'rating', label: 'Рейтинг', icon: 'trophy' }, { key: 'friends', label: 'Друзья', icon: 'network' }, { key: 'inbox', label: 'Почта', icon: 'mail' }, { key: 'settings', label: 'Настройки', icon: 'settings' }, { key: 'admin', label: 'Управление', icon: 'shield' }],
@@ -125,6 +136,7 @@ function productionText(p?: { resource: string; perHour: number } | null, type?:
 
 export default function Home() {
   const { game, setGame, busy, message, setMessage, phase, retry, api, refresh, connectionError } = useGameConnection();
+  useCompletionRefresh(phase === 'ready' ? game : null, busy, refresh);
   const readyMissionCounts = useMissionReadiness(game);
   const media = useColonyMedia();
   const [tab, setTab] = useState<Tab>('city');
@@ -137,16 +149,18 @@ export default function Home() {
   const [placementType, setPlacementType] = useState<string | null>(null);
   const [moveBuildingId, setMoveBuildingId] = useState<string | null>(null);
   const [productionNetworkVisible, setProductionNetworkVisible] = useState(false);
-  const [planningCell, setPlanningCell] = useState<{ x: number; y: number } | null>(null);
-  const foundryConfirmation = useRef(false);
-  const foundryPlanningRef = useRef<HTMLDivElement>(null);
+  const [mapSite, setMapSite] = useState<MapSite | null>(null);
+  const [planningCell, setPlanningCell] = useState<MapSite | null>(null);
+  const placementGuard = useRef(false);
+  const returnToGuide = useRef(false);
+  const placementRef = useRef<HTMLDivElement>(null);
   const [moveDecorId, setMoveDecorId] = useState<string | null>(null);
   const [decorPlacementType, setDecorPlacementType] = useState<string | null>(null);
   const [selectedDecorId, setSelectedDecorId] = useState<string | null>(null);
   const [decorMapFocus, setDecorMapFocus] = useState<{ owner: string; id: string; requestId: number } | null>(null);
   const decorMapFocusVersion = useRef(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [constructionFeedback, setConstructionFeedback] = useState<{ target: string; text: string; error: boolean } | null>(null);
+  const [constructionFeedback, setConstructionFeedback] = useState<{ target: string; text: string; error: boolean; workingBuildingId?: string } | null>(null);
   const cityMapRef = useRef<HTMLElement>(null);
   const mapFeedbackRef = useRef<HTMLDivElement>(null);
   const constructionFeedbackRef = useRef<HTMLDivElement>(null);
@@ -159,14 +173,16 @@ export default function Home() {
   const artifactCollectionVersion = useRef(0);
   const [researchTarget, setResearchTarget] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
   const [requestedProductionRecipe, setRequestedProductionRecipe] = useState<FoundryRecipeKey | undefined>();
-  const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('projects');
+  const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('contracts');
   const [supplyFocus, setSupplyFocus] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
+  const linkRequestId = useRef(0);
   const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number } | null>(null);
   const [requestedProductionQueue, setRequestedProductionQueue] = useState<{ owner: string; buildingId: string; requestId: number } | null>(null);
   const productionQueueVersion = useRef(0);
   const productionPanelRef = useRef<HTMLDivElement>(null);
   const productionNavigationPending = useRef(false);
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<HelpTopic | null>(null);
+  const helpOpen = helpTopic !== null;
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [awaitingPurchases, setAwaitingPurchases] = useState<{ key: string; products: string[] }>({ key: '', products: [] });
   const [crystalPurchaseChecks, setCrystalPurchaseChecks] = useState<Set<string>>(() => new Set());
@@ -186,7 +202,6 @@ export default function Home() {
   const [profileName,setProfileName]=useState('');
   const [profileBio,setProfileBio]=useState('');
   const profileDraftSource = useRef<{ owner: string; colonyName: string; bio: string } | null>(null);
-  const [betaCode,setBetaCode]=useState('');
   const [feedbackCategory,setFeedbackCategory]=useState('general');
   const [feedbackMessage,setFeedbackMessage]=useState('');
   const [adminGeneratedCode,setAdminGeneratedCode]=useState('');
@@ -197,6 +212,7 @@ export default function Home() {
   const awaitingProducts = premiumAwaiting
     ? [...awaitingCosmetics, 'premium_30d'] : awaitingCosmetics;
   const planOwner = purchaseUser ? String(purchaseUser) : '';
+  const activeSite = mapSite?.owner === planOwner ? mapSite : null;
   const artifactExpeditionFocus = artifactExpedition?.owner === planOwner ? artifactExpedition : null;
   const artifactCollectionFocus = artifactCollection?.owner === planOwner ? artifactCollection : null;
   const settingsOwner = useRef(planOwner);
@@ -315,7 +331,8 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [tab, subsections]);
 
-  function showSection(nextTab: Tab, section: string) {
+  function showSection(nextTab: Tab, section: string, site: MapSite | null = null) {
+    setMapSite(site);
     setInspectorOpen(false);
     setDecorMapFocus(null);
     setTab(nextTab);
@@ -338,6 +355,11 @@ export default function Home() {
 
   function openSubsection(section: string) {
     if (!SUBSECTIONS[tab].some(item => item.key === section)) return;
+    if (tab === 'city' && section === 'contracts') {
+      const firstContract = game?.tutorial?.current?.key === 'first_contract';
+      if (firstContract || !game?.supplyProjects?.unlocked) setSupplyView('contracts');
+      else if (supplyProjects.some(project => project.ready)) setSupplyView('projects');
+    }
     clearProductionQueueFocus();
     setArtifactExpedition(null);
     setArtifactCollection(null);
@@ -354,7 +376,27 @@ export default function Home() {
     if (subsections[tab] === section) { navigationToTop.current = false; window.scrollTo({ top: 0, behavior: 'auto' }); }
   }
 
+  function openMainTab(nextTab: Tab) {
+    // Direct links still select their exact target. Main navigation favours unclaimed rewards.
+    openSection(nextTab);
+    if (nextTab === 'city') {
+      setSelectedBuildingId(null); setSelectedDecorId(null);
+      showSection('city', 'map');
+    } else if (nextTab === 'missions') {
+      const current = subsections.missions as keyof typeof readyMissionCounts;
+      const available = Object.entries(readyMissionCounts).find(([, count]) => count > 0)?.[0];
+      if (available) {
+        const destination = tab !== 'missions' && readyMissionCounts[current] ? current : available;
+        showSection('missions', destination);
+        if (destination === 'achievements') setAchievementFocus(previous => ({
+          owner: planOwner, category: 'all', key: null, requestId: previous.requestId + 1,
+        }));
+      }
+    }
+  }
+
   function openSection(nextTab: Tab) {
+    setMapSite(null);
     clearProductionQueueFocus();
     setArtifactExpedition(null);
     setArtifactCollection(null);
@@ -374,8 +416,13 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (tab === 'city' && (placementType || decorPlacementType || moveBuildingId || moveDecorId)) {
-      cityMapRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (tab !== 'city' || subsections.city !== 'map') {
+      returnToGuide.current = false;
+    } else if (placementType || decorPlacementType || moveBuildingId || moveDecorId) {
+      cityMapRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    } else if (returnToGuide.current) {
+      returnToGuide.current = false;
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [tab, subsections.city, placementType, decorPlacementType, moveBuildingId, moveDecorId]);
 
@@ -412,7 +459,7 @@ export default function Home() {
     setArtifactCollection(null);
     setDecorMapFocus(null);
     setInspectorOpen(false);
-    setHelpOpen(false);
+    setHelpTopic(null);
     setConstructionFeedback(null);
     setMessage('');
     setPlacementType(null);
@@ -422,17 +469,36 @@ export default function Home() {
     setSelectedDecorId(null);
     productionNavigationPending.current = false;
     guideNavigationPending.current = null;
-    if (action === 'build_foundry') return beginPlacement('foundry', 'Литейный цех');
-    if (action === 'build_trade_hub') return beginPlacement('trade_hub', 'Торговый узел');
-    if (action === 'build_lab') return beginPlacement('research_lab', 'Исследовательский центр');
-    if (action === 'build_logistics') return beginPlacement('logistics', 'Логистический центр');
-    if (action === 'build_expedition_center') return beginPlacement('expedition_center', 'Центр экспедиций');
-    if (action === 'production') {
+    if (action === 'build_foundry') return beginPlacement('foundry');
+    if (action === 'build_trade_hub') return beginPlacement('trade_hub');
+    if (action === 'build_lab') return beginPlacement('research_lab');
+    if (action === 'build_logistics') return beginPlacement('logistics');
+    if (action === 'build_expedition_center') return beginPlacement('expedition_center');
+    if (action === 'map') {
+      setSelectedBuildingId(null);
+      showSection('city', 'map');
+      guideNavigationPending.current = 'map';
+    } else if (action === 'production' || action === 'first_smelt') {
       setRequestedProductionLink(null);
       const foundry = (game?.buildings ?? []).find((building: any) => building.type === 'foundry' && building.status === 'active');
       if (foundry) setSelectedBuildingId(foundry.id);
-      if (game?.tutorial?.current?.key === 'first_smelt') setRequestedProductionRecipe('standard_alloy');
+      if (action === 'first_smelt' && foundry) {
+        setRequestedProductionRecipe('standard_alloy');
+        const preview = foundryLinksPreview(foundry, game.buildings);
+        const best = preview?.options.find(option =>
+          Number(game.state.ore) >= (option.link === 'ore' ? option.after : preview.base.ore) &&
+          Number(game.state.energy) >= (option.link === 'energy' ? option.after : preview.base.energy)
+        ) ?? preview?.options[0];
+        setRequestedProductionLink({ buildingId: foundry.id, link: best?.link ?? 'none', request: ++linkRequestId.current });
+      }
       showSection('city', 'production'); guideNavigationPending.current = 'production';
+    } else if (action.startsWith('queue:')) {
+      const buildingId = action.slice('queue:'.length);
+      if ((game?.buildings ?? []).some((building: any) => building.id === buildingId && building.type === 'foundry')) {
+        setSelectedBuildingId(buildingId);
+        setRequestedProductionQueue({ owner: planOwner, buildingId, requestId: ++productionQueueVersion.current });
+      }
+      showSection('city', 'production');
     } else if (action === 'events') {
       showSection('city', 'events'); guideNavigationPending.current = 'events';
     } else if (action.startsWith('building:')) {
@@ -467,11 +533,16 @@ export default function Home() {
         setResearchFocusVersion(version => version + 1);
       }
       showSection('build', 'research');
+    } else if (action === 'warehouse') {
+      setCatalogCategory('production');
+      showSection('build', 'buildings'); guideNavigationPending.current = 'build';
     } else if (action === 'research') {
       setFocusedResearch(null);
       showSection('build', 'research'); guideNavigationPending.current = 'research';
     } else if (action === 'build') {
       showSection('build', 'buildings'); guideNavigationPending.current = 'build';
+    } else if (action === 'sales') {
+      showSectionFromGuide('market', 'mine');
     } else if (action === 'market') {
       showSection('market', 'buy'); window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (action === 'expeditions') {
@@ -504,14 +575,19 @@ export default function Home() {
 
   function constructionNotice(target: string) {
     if (constructionFeedback?.target !== target) return null;
+    const id = constructionFeedback.workingBuildingId;
+    if (id && !game?.buildings?.some((building: any) =>
+      building.id === id && (building.status === 'building' || building.status === 'upgrading'))) return null;
     return <div ref={constructionFeedbackRef} className={`notice actionFeedback ${constructionFeedback.error ? 'error' : ''}`} role={constructionFeedback.error ? 'alert' : 'status'}>{constructionFeedback.text}</div>;
   }
 
   async function constructionAction(target: string, path: string, body: object, successText: string) {
     setConstructionFeedback(null);
     try {
-      await api(path, body);
-      setConstructionFeedback({ target, text: successText, error: false });
+      const response = await api(path, body);
+      const workingBuildingId = path === '/api/game/build' || path === '/api/game/building/upgrade'
+        ? response.result?.buildingId : undefined;
+      setConstructionFeedback({ target, text: successText, error: false, workingBuildingId });
       return true;
     } catch (error) {
       if (!(error instanceof RequestCancelled)) {
@@ -546,7 +622,7 @@ export default function Home() {
       pendingProduction.current = { key, requestId: `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}` };
     }
     const succeeded = await constructionAction(`production:${body.buildingId}`, '/api/game/foundry/start',
-      { ...body, requestId: pendingProduction.current.requestId }, 'Партия принята. Цех выполнит циклы по порядку, даже когда игра закрыта.');
+      { ...body, requestId: pendingProduction.current.requestId }, 'Партия принята. Расходы уже списаны. Готовые детали поступят на склад, если хватит места.');
     if (succeeded) pendingProduction.current = null;
     return succeeded;
   }
@@ -573,19 +649,20 @@ export default function Home() {
     const back = () => {
       const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
       if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
-      if (helpOpen) { setHelpOpen(false); return; }
+      if (helpOpen) { setHelpTopic(null); return; }
+      if (inspectorOpen) { setInspectorOpen(false); setMapSite(null); return; }
       if (placementType || decorPlacementType || moveBuildingId || moveDecorId) { cancelMapAction(); return; }
       if (tab === 'city' && subsections.city === 'map' && (selectedBuildingId || selectedDecorId)) { setSelectedBuildingId(null); setSelectedDecorId(null); return; }
       if (tab === 'social' && subsections.social === 'friends' && viewedCity) { setViewedCity(null); return; }
       if (subsections[tab] !== DEFAULT_SUBSECTIONS[tab]) { openSubsection(DEFAULT_SUBSECTIONS[tab]); return; }
       openSection('city'); showSection('city', 'map');
     };
-    const visible = !!game && !game.limited && !!game.profile?.profile_completed_at && (helpOpen || tab !== 'city' || subsections.city !== 'map' || !!placementType || !!decorPlacementType || !!moveBuildingId || !!moveDecorId || (subsections.city === 'map' && (!!selectedBuildingId || !!selectedDecorId)));
+    const visible = !!game && !game.limited && !!game.profile?.profile_completed_at && (helpOpen || inspectorOpen || tab !== 'city' || subsections.city !== 'map' || !!placementType || !!decorPlacementType || !!moveBuildingId || !!moveDecorId || (subsections.city === 'map' && (!!selectedBuildingId || !!selectedDecorId)));
     app.BackButton.onClick(back);
     if (visible) app.BackButton.show(); else app.BackButton.hide();
     return () => { app.BackButton?.offClick(back); app.BackButton?.hide(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, tab, subsections, helpOpen, viewedCity, placementType, decorPlacementType, moveBuildingId, moveDecorId, selectedBuildingId, selectedDecorId, game?.limited, game?.profile?.profile_completed_at]);
+  }, [phase, tab, subsections, helpOpen, inspectorOpen, viewedCity, placementType, decorPlacementType, moveBuildingId, moveDecorId, selectedBuildingId, selectedDecorId, game?.limited, game?.profile?.profile_completed_at]);
 
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -633,18 +710,27 @@ export default function Home() {
     }
     return rates;
   }, [game?.buildings, game?.research?.completed, game?.state?.premium]);
-  const foundrySite = planningFoundry && planningCell ? productionNetwork.placement(planningCell.x, planningCell.y, movingFoundry?.id) : null;
-  const sitePreview = foundrySite?.foundry ? foundryLinksPreview(foundrySite.foundry, game?.buildings ?? []) : null;
+  const checkingSite = Boolean(placementType || decorPlacementType || movingFoundry);
+  const plannedSite = checkingSite && planningCell?.owner === planOwner
+    ? productionNetwork.placement(planningCell.x, planningCell.y, movingFoundry?.id) : null;
+  const siteAvailable = Boolean(plannedSite?.available);
+  const site = siteAvailable ? planningCell : null;
+  const previewFoundry = planningFoundry && siteAvailable ? plannedSite?.foundry : null;
+  const sitePreview = previewFoundry ? foundryLinksPreview(previewFoundry, game?.buildings ?? []) : null;
 
   useEffect(() => {
-    if (planningCell && (!planningFoundry || !foundrySite?.available)) setPlanningCell(null);
-  }, [planningFoundry, foundrySite?.available, planningCell]);
+    if (!planningCell || siteAvailable || busy || placementGuard.current) return;
+    setPlanningCell(null);
+    if (checkingSite && planningCell.owner === planOwner) {
+      setConstructionFeedback({ target: 'map', text: 'Место уже занято. Выбери другую клетку.', error: true });
+    }
+  }, [checkingSite, siteAvailable, planningCell, busy, planOwner]);
 
   useEffect(() => {
-    if (!planningCell) return;
-    foundryPlanningRef.current?.focus({ preventScroll: true });
-    foundryPlanningRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
-  }, [planningCell?.x, planningCell?.y]);
+    if (!site) return;
+    placementRef.current?.focus({ preventScroll: true });
+    placementRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  }, [site]);
 
   const equippedTheme = (game?.cosmetics ?? []).find((c: any) => c.equipped && c.category === 'theme')?.cosmetic_id ?? '';
   const equippedWeather = (game?.cosmetics ?? []).find((c: any) => c.equipped && c.category === 'weather')?.cosmetic_id ?? '';
@@ -658,14 +744,6 @@ export default function Home() {
       const data = await api('/api/admin/dashboard');
       setAdminDashboard(data);
       setMessage('Метрики обновлены');
-    } catch {}
-  }
-
-  async function redeemBetaAccess() {
-    try {
-      await api('/api/beta/redeem',{code:betaCode});
-      setMessage('Доступ к бете активирован');
-      await refresh();
     } catch {}
   }
 
@@ -735,9 +813,22 @@ export default function Home() {
     void shareLink(typeof code === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(code) ? `ally_${code}` : undefined, `Вступай в наш альянс «${game?.alliance?.alliance?.name}» в COLONY`);
   }
 
+  function openSiteCatalog(kind: 'build' | 'decor') {
+    if (!activeSite || busy) return;
+    const destination = kind === 'build' ? 'build' : 'city';
+    if (kind === 'build' && !game?.tutorial?.current?.conditionMet) {
+      if (game?.tutorial?.current?.action === 'build_foundry') setCatalogCategory('production');
+      if (game?.tutorial?.current?.action === 'build_trade_hub') setCatalogCategory('development');
+    }
+    openSection(destination);
+    navigationToTop.current = true;
+    showSection(destination, kind === 'build' ? 'buildings' : 'decor', activeSite);
+  }
+
   async function handleCityCell(x: number, y: number, building?: any, decor?: any) {
-    if (busy) return;
+    if (busy || placementGuard.current) return;
     setDecorMapFocus(null);
+    setMapSite(null);
     if (moveDecorId && (building || decor)) {
       if (decor?.id === moveDecorId) {
         cancelMapAction();
@@ -749,41 +840,22 @@ export default function Home() {
       }
       return;
     }
-    if (building) {
-      if (planningFoundry) setPlanningCell(null);
-      setSelectedBuildingId(building.id);
-      setSelectedDecorId(null);
-      setConstructionFeedback(placementType || decorPlacementType || moveBuildingId || moveDecorId ? { target: 'map', text: 'Клетка занята. Выбери свободную.', error: true } : null);
-      setInspectorOpen(!placementType && !decorPlacementType && !moveBuildingId && !moveDecorId);
-      return;
-    }
-    if (decor) {
-      if (planningFoundry) setPlanningCell(null);
-      setSelectedDecorId(decor.id);
-      setSelectedBuildingId(null);
-      setConstructionFeedback(placementType || decorPlacementType || moveBuildingId || moveDecorId ? { target: 'map', text: 'Клетка занята декором. Выбери свободную.', error: true } : null);
-      setInspectorOpen(!placementType && !decorPlacementType && !moveBuildingId && !moveDecorId);
-      return;
-    }
-    if (planningFoundry) {
-      const site = productionNetwork.placement(x, y, movingFoundry?.id);
-      if (!site.available) return;
-      setPlanningCell({ x, y });
+    if (building || decor) {
+      if (editingMap) {
+        setPlanningCell(null);
+        setConstructionFeedback({ target: 'map', text: 'Клетка занята. Выбери свободную.', error: true });
+        return;
+      }
+      setSelectedBuildingId(building?.id ?? null);
+      setSelectedDecorId(decor?.id ?? null);
       setConstructionFeedback(null);
+      setInspectorOpen(true);
       return;
     }
-    if (decorPlacementType) {
-      const type = decorPlacementType;
-      if (await constructionAction('map', '/api/game/decor/place', { type, x, y }, 'Декор размещён')) {
-        setDecorPlacementType(null);
-      }
-      return;
-    }
-    if (placementType) {
-      const type = placementType;
-      if (await constructionAction('map', '/api/game/build', { type, x, y }, 'Строительство начато')) {
-        setPlacementType(null);
-      }
+    if (placementType || decorPlacementType || movingFoundry) {
+      if (!productionNetwork.placement(x, y, movingFoundry?.id).available) return;
+      setPlanningCell({ x, y, owner: planOwner });
+      setConstructionFeedback(null);
       return;
     }
     if (moveBuildingId) {
@@ -802,11 +874,24 @@ export default function Home() {
       return;
     }
     setSelectedBuildingId(null); setSelectedDecorId(null);
-    setConstructionFeedback({ target: 'map', text: 'Свободная клетка. Нажми «Построить» для здания или открой «Декор» для благоустройства. Затем выбери место на карте.', error: false });
+    setConstructionFeedback(null);
+    setMapSite({ owner: planOwner, x, y });
+    setInspectorOpen(true);
   }
 
-  function beginPlacement(type: string, name: string) {
-    setPlanningCell(null);
+  function canPlaceOnMap() {
+    if (busy) return false;
+    if (usedCells < totalCells) return true;
+    showSection('city', 'map');
+    setMessage('');
+    setConstructionFeedback({ target: 'map', text: 'Все клетки заняты. Территория расширяется на 3-м и 5-м уровнях базы.', error: true });
+    return false;
+  }
+
+  function beginPlacement(type: string) {
+    if (!canPlaceOnMap()) return;
+    const site = tab === 'build' && subsections.build === 'buildings' ? activeSite : null;
+    setPlanningCell(site);
     setPlacementType(type);
     setMoveBuildingId(null); setMoveDecorId(null);
     setDecorPlacementType(null);
@@ -814,7 +899,7 @@ export default function Home() {
     setSelectedDecorId(null);
     showSection('city', 'map');
     setMessage('');
-    setConstructionFeedback({ target: 'map', text: `Выбери свободную клетку для «${name}»`, error: false });
+    setConstructionFeedback(null);
   }
 
   function beginMove(building: any) {
@@ -826,18 +911,12 @@ export default function Home() {
     setDecorPlacementType(null);
     setSelectedDecorId(null);
     setMessage('');
-    setConstructionFeedback({ target: 'map', text: 'Выбери новую свободную клетку', error: false });
+    setConstructionFeedback(null);
   }
 
-  function beginDecorPlacement(type: string, name: string) {
-    setPlanningCell(null);
-    if (busy) return;
-    if ((game?.buildings ?? []).length + (game?.decor ?? []).length >= Number(game?.gridSize ?? 6) ** 2) {
-      showSection('city', 'map');
-      setMessage('');
-      setConstructionFeedback({ target: 'map', text: 'Нет свободных клеток. Освободи место для нового объекта. Территория расширяется при достижении базы ур. 3 и 5.', error: true });
-      return;
-    }
+  function beginDecorPlacement(type: string) {
+    if (!canPlaceOnMap()) return;
+    setPlanningCell(activeSite);
     setDecorPlacementType(type);
     setPlacementType(null);
     setMoveBuildingId(null); setMoveDecorId(null);
@@ -845,7 +924,7 @@ export default function Home() {
     setSelectedDecorId(null);
     showSection('city', 'map');
     setMessage('');
-    setConstructionFeedback({ target: 'map', text: `Выбери свободную клетку для «${name}»`, error: false });
+    setConstructionFeedback(null);
   }
 
   function beginDecorMove(decor: any) {
@@ -857,7 +936,7 @@ export default function Home() {
     setPlanningCell(null);
     setInspectorOpen(false); setMoveDecorId(decor.id); setMoveBuildingId(null);
     setPlacementType(null); setDecorPlacementType(null); setSelectedBuildingId(null);
-    setMessage(''); setConstructionFeedback({ target: 'map', text: 'Выбери свободную клетку. Перемещение декора бесплатно.', error: false });
+    setMessage(''); setConstructionFeedback(null);
   }
 
   function findPlacedDecor(decorId: string) {
@@ -872,6 +951,9 @@ export default function Home() {
   }
 
   function cancelMapAction() {
+    if (busy || placementGuard.current) return;
+    returnToGuide.current = Boolean(placementType && game?.tutorial?.current?.targetBuilding === placementType);
+    setMapSite(null);
     setPlanningCell(null);
     setPlacementType(null);
     setDecorPlacementType(null);
@@ -880,21 +962,32 @@ export default function Home() {
     setConstructionFeedback(null);
   }
 
-  async function confirmFoundrySite() {
-    if (busy || foundryConfirmation.current || !planningFoundry || !planningCell) return;
-    const site = productionNetwork.placement(planningCell.x, planningCell.y, movingFoundry?.id);
-    if (!site.available) { setPlanningCell(null); return; }
-    const { x, y } = planningCell;
-    foundryConfirmation.current = true;
+  async function confirmMapSite() {
+    if (busy || placementGuard.current || !site || placementBlocked) return;
+    if (!productionNetwork.placement(site.x, site.y, movingFoundry?.id).available) return;
+    const { x, y } = site;
+    placementGuard.current = true;
     try {
-      const movedId = movingFoundry?.id;
-      const succeeded = await constructionAction('map', movedId ? '/api/game/building/move' : '/api/game/build',
-        movedId ? { buildingId: movedId, x, y } : { type: 'foundry', x, y }, movedId ? 'Цех перемещён бесплатно. Новые связи доступны в производстве.' : 'Строительство цеха начато. Связи станут доступны после готовности.');
-      if (succeeded) {
-        setPlanningCell(null); setPlacementType(null); setMoveBuildingId(null);
-        if (movedId) { setSelectedBuildingId(movedId); setProductionNetworkVisible(true); }
-      }
-    } finally { foundryConfirmation.current = false; }
+      const success = movingFoundry
+        ? await constructionAction('map', '/api/game/building/move', { buildingId: movingFoundry.id, x, y }, 'Цех перемещён. Очередь сохранена.')
+        : decorPlacementType
+          ? await constructionAction('map', '/api/game/decor/place', { type: decorPlacementType, x, y }, 'Декор размещён.')
+          : await constructionAction('map', '/api/game/build', { type: placementType, x, y }, 'Строительство начато.');
+      if (!success || settingsOwner.current !== planOwner) return;
+      returnToGuide.current = Boolean(placementType && game?.tutorial?.current?.targetBuilding === placementType);
+      setPlanningCell(null);
+      setPlacementType(null);
+      setDecorPlacementType(null);
+      setMoveBuildingId(null);
+      if (movingFoundry) { setSelectedBuildingId(movingFoundry.id); setProductionNetworkVisible(true); }
+    } finally { placementGuard.current = false; }
+  }
+
+  function changeSite() {
+    if (placementGuard.current) return;
+    setPlanningCell(null);
+    setConstructionFeedback(null);
+    cityMapRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
   }
 
   function chooseProductionLink(buildingId: string, link: ProductionResource) {
@@ -903,7 +996,7 @@ export default function Home() {
     navigateGuide('production');
     setSelectedBuildingId(buildingId);
     setRequestedProductionRecipe('standard_alloy');
-    setRequestedProductionLink(previous => ({ buildingId, link, request: (previous?.request ?? 0) + 1 }));
+    setRequestedProductionLink({ buildingId, link, request: ++linkRequestId.current });
   }
 
   if (phase !== 'ready') {
@@ -912,7 +1005,7 @@ export default function Home() {
       <div className="betaMark">COLONY · v{APP_VERSION}</div>
       <h1>{phase === 'loading' ? 'Подключаем Telegram…' : phase === 'outside' ? 'Ваша колония в Telegram' : 'Не удалось подключить Telegram'}</h1>
       <p>{phase === 'loading' ? 'Проверяем запуск приложения. Это займёт несколько секунд.' : phase === 'outside' ? 'Построй производственный город: добывай ресурсы, выпускай детали, торгуй и открывай технологии. Войди через приложение в Telegram, чтобы сохранить свою колонию.' : 'Проверьте подключение к интернету и попробуйте снова. Если эта страница открыта в браузере, перейдите в бота.'}</p>
-      {phase !== 'loading' && <>{botLink ? <a className="action launchLink" href={botLink}>Открыть COLONY в Telegram</a> : <p>Откройте приложение через бота, который прислал вам приглашение.</p>}<button className="action secondary" onClick={retry}>Попробовать снова</button></>}
+      {phase !== 'loading' && <><PublicAccessNotice />{botLink ? <a className="action launchLink" href={botLink}>Открыть COLONY в Telegram</a> : <p>Откройте приложение через бота, который прислал вам приглашение.</p>}<button className="action secondary" onClick={retry}>Попробовать снова</button></>}
       <SupportContact />
     </section></main>;
   }
@@ -924,17 +1017,23 @@ export default function Home() {
 
   if (game.limited) {
     if (game.closed) return <main className="app accessGate"><section className="card accessCard"><div className="betaMark">COLONY · v{APP_VERSION}</div><h1>Аккаунт закрыт</h1><p>Доступ к игре остановлен по твоей заявке. Статус удаления рабочей базы и копий можно проверить ниже. До начала удаления заявку можно отозвать.</p><SupportContact key={String(game.telegramUser?.id ?? 'closed')} authenticated /></section></main>;
-    const maintenance=game.access?.blockReason==='maintenance';
-    return <main className="app accessGate"><section className="card accessCard">
+    const maintenance = game.access?.blockReason === 'maintenance';
+    return <main className="app colonyApp accessGate"><section className="card accessCard">
       <div className="betaMark">COLONY · v{APP_VERSION}</div>
-      <h1><GameIcon name={maintenance ? 'settings' : 'lock'} size={24} className="interfaceActionIcon" />{maintenance ? 'Техническое обслуживание' : 'Закрытая бета'}</h1>
-      <p>{maintenance?(game.access?.maintenance?.message??'Мы временно закрыли игру на обслуживание. Прогресс сохранён.'):'Для этого этапа нужен beta-код. После одной успешной активации доступ сохраняется за вашим Telegram-аккаунтом.'}</p>
-      {!maintenance&&<><input className="gateInput" value={betaCode} maxLength={64} onChange={e=>setBetaCode(e.target.value.toUpperCase())} placeholder="Введите beta-код"/><button className="action" disabled={busy||betaCode.trim().length<4} onClick={redeemBetaAccess}>Активировать доступ</button></>}
-      {maintenance&&<button className="action secondary" disabled={busy} onClick={()=>refresh()}>Проверить снова</button>}
-      {message&&<div className="notice error">{message}</div>}
-      {connectionError && connectionError !== message && <div className="notice error" role="status">{connectionError}</div>}
-      <small>Telegram ID: {game.telegramUser?.id} · версия {game.version}</small>
-      <SupportContact authenticated={phase === 'ready'} isAdmin={Boolean(game?.admin)} />
+      {maintenance ? <>
+        <h1><GameIcon name="settings" size={24} className="interfaceActionIcon" />Техническое обслуживание</h1>
+        <p>{game.access?.maintenance?.message ?? 'Мы временно закрыли игру на обслуживание. Прогресс сохранён.'}</p>
+        <button className="action secondary" disabled={busy} onClick={() => refresh()}>Проверить снова</button>
+      </> : <InviteEntry key={planOwner} busy={busy} onRedeem={async code => {
+        try { await api('/api/beta/redeem', { code }); }
+        finally { setMessage(''); }
+      }} onRefresh={refresh} />}
+      {connectionError && <div className="notice error" role="status">{connectionError}</div>}
+      <details className="gameDetails accessSupport">
+        <summary>Поддержка и управление аккаунтом</summary>
+        <SupportContact authenticated isAdmin={Boolean(game?.admin)} />
+        <small>Telegram ID {game.telegramUser?.id} · версия {game.version}</small>
+      </details>
     </section></main>;
   }
 
@@ -943,12 +1042,27 @@ export default function Home() {
   const marketLocked = game.unlocks?.market?.unlocked === false;
   const expeditionsLocked = game.unlocks?.expeditions?.unlocked === false;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
+  const hasFoundry = (game.buildings ?? []).some((building: any) => building.type === 'foundry');
+  const editingMap = Boolean(placementType || decorPlacementType || moveBuildingId || moveDecorId);
+  const suggestedLocation = activeSite ? `${activeSite.x + 1}:${activeSite.y + 1}` : undefined;
   const totalCells = Number(game.gridSize ?? 6) ** 2;
-  const foundryPlacementCost = game.catalog?.find((item: any) => item.type === 'foundry')?.baseBuildCost;
-  const foundrySiteAffordable = placementType !== 'foundry' || Boolean(foundryPlacementCost && Object.entries(foundryPlacementCost).every(([resource, cost]) => Number(s[resource] ?? 0) >= Number(cost ?? 0)));
+  const queue = constructionQueue(game.buildings ?? [], Boolean(s.premium));
+  const earnings = creditSource(game.buildings ?? []);
+  const plannedBuilding = placementType ? game.catalog?.find((item: any) => item.type === placementType) : null;
+  const plannedDecor = decorPlacementType ? game.decorCatalog?.find((item: any) => item.type === decorPlacementType) : null;
+  const placementCost = plannedBuilding?.baseBuildCost ?? (plannedDecor ? { credits: Number(plannedDecor.credits) } : null);
+  const placementBudget = goalBudget({ cost: placementCost ?? {}, resources: s, caps: game.caps, escrow: game.escrow });
+  const queueBlocked = Boolean(placementType && queue.full);
+  const placementBlocked = !movingFoundry && (!placementCost || queueBlocked || Object.keys(placementBudget.missing).length > 0);
+  const plannedName = plannedBuilding?.name ?? plannedDecor?.name ?? (movingFoundry ? 'Литейный цех' : '');
+  const plannedDuration = plannedBuilding ? buildTimeSec(plannedBuilding.type, 1, Boolean(s.premium)) : 0;
+  const tutorialReward = game.tutorial?.current?.conditionMet && !game.tutorial?.completed && game.tutorial.step > 0
+    && (tab !== 'city' || subsections.city !== 'map') ? game.tutorial.current : null;
+  const dockActions = tab === 'city' && subsections.city === 'map' && !editingMap ? cityActionItems({ ...game, comfort }) : [];
+  const readyRewards = Object.values(readyMissionCounts).reduce((sum, count) => sum + count, 0);
 
   return (
-    <main className="app colonyApp" data-section={tab} data-city-motion={media.motionActive ? 'on' : 'off'} onClickCapture={(event) => {
+    <main className="app colonyApp" data-tutorial-reward={tutorialReward ? true : undefined} data-section={tab} data-city-motion={media.motionActive ? 'on' : 'off'} onClickCapture={(event) => {
       if (event.target instanceof Element && event.target.closest('button,summary,a,[role="button"]')) {
         primeColonyAudioFromGesture();
         playColonySound('tap');
@@ -959,43 +1073,74 @@ export default function Home() {
         try { await api('/api/profile/update', { colonyName: profileName, bio: profileBio }); }
         catch (error) { setMessage(''); throw error; }
       }} />}
-      <MechanicsHelp open={helpOpen} onClose={() => setHelpOpen(false)} onNavigate={navigateGuide} />
+      <MechanicsHelp topic={helpTopic} onTopicChange={setHelpTopic} onClose={() => setHelpTopic(null)} onNavigate={navigateGuide} />
       <div className={`header ${tab === 'city' ? 'cityHeader' : 'sectionHeader'}`}>
-        <div className="brandGroup"><div className="brandMark" aria-hidden="true">{tab === 'city' ? <BuildingArt type="hq" /> : <GameIcon name={tab === 'build' ? 'research' : tab === 'missions' ? 'missions' : tab === 'social' ? 'social' : tab} size={26} />}</div><div><span className="brandKicker">{tab === 'city' ? 'ПОСТРОЙ СВОЮ КОЛОНИЮ' : 'COLONY'}</span><h1 className="brand">{SECTION_TITLES[tab].title}</h1><div className="level">{SECTION_TITLES[tab].hint}</div></div></div>
+        <div className="brandGroup"><div className="brandMark" aria-hidden="true">{tab === 'city' ? <BuildingArt type="hq" /> : <GameIcon name={tab === 'build' ? 'research' : tab === 'missions' ? 'missions' : tab === 'social' ? 'social' : tab} size={26} />}</div><div>
+          <h1 className="brand">{tab === 'city' ? game.profile?.colony_name || 'Моя колония' : SECTION_TITLES[tab]}</h1>
+          {tab === 'city' && <div className="level">База ур. {s.hq_level} · занято {usedCells}/{totalCells} клеток</div>}
+        </div></div>
+        <button type="button" className="headerHelp" aria-label="Как играть" aria-haspopup="dialog" onClick={() => setHelpTopic(sectionHelp(tab, subsections[tab]))}>
+          <GameIcon name="help" size={23} />
+        </button>
       </div>
 
-      {tab === 'city' && <details className="resourceOverview"><summary><span>Ресурсы</span><span>{['ore', 'energy', 'parts', 'credits', 'science', 'crystals'].map(resource => <GameAmount key={resource} resource={resource}>{n(s[resource])}</GameAmount>)}</span></summary><ResourceBar state={s} caps={game.caps} escrow={game.escrow} scienceRate={Number(game.scienceRate ?? 0)} onHelp={() => setHelpOpen(true)} /></details>}
+      {tab === 'city' && <details className="resourceOverview">
+        <ResourceSummary state={s} caps={game.caps} escrow={game.escrow} />
+        <ResourceBar state={s} caps={game.caps} escrow={game.escrow} scienceRate={Number(game.scienceRate ?? 0)} onHelp={() => setHelpTopic('resources')} /></details>}
       {(tab === 'build' || tab === 'market') && <div className="sectionResources" aria-label="Ресурсы для этого раздела"><span>В наличии</span>{(tab === 'build' ? ['ore', 'energy', 'parts', 'credits', 'science'] : ['ore', 'energy', 'parts', 'credits']).map(resource => <GameAmount key={resource} resource={resource}>{n(s[resource])}</GameAmount>)}</div>}
-
-      {tab === 'city' && game.flags?.closed_beta_banner && <details className="betaBanner compactBeta"><summary><GameIcon name="research" size={14} />Тестовая версия · {APP_VERSION}</summary><span>Баланс и механики ещё меняются. Прогресс тестовой версии может корректироваться перед публичным запуском.</span></details>}
 
       {connectionError && <div className="notice error connectionNotice" role="status"><span>{connectionError}</span><button className="miniButton" disabled={busy} onClick={() => refresh()}>Обновить</button>{botLink && connectionError.includes('Сессия Telegram') && <a href={botLink}>Открыть из бота</a>}</div>}
       {shareFallbackLink && <label className="shareFallback">Ссылка приглашения<input readOnly value={shareFallbackLink} onFocus={event => event.target.select()} /></label>}
 
       {message && <div role="status" className={`notice ${message.toLowerCase().includes('ошиб') || message.toLowerCase().includes('не хватает') || message.toLowerCase().includes('занята') ? 'error' : ''}`}>{message}</div>}
 
-      <SectionTabs key={tab} label={`Подразделы: ${SECTION_TITLES[tab].title}`}
+      <SectionTabs key={tab} label={`Подразделы: ${SECTION_TITLES[tab]}`}
         items={SUBSECTIONS[tab].filter(item => item.key !== 'admin' || game.admin).map(item => ({ ...item, locked: tab === 'build' && item.key === 'expeditions' && expeditionsLocked, badge: tab === 'city' && item.key === 'events' && game.colonyEvents?.active ? 1 : tab === 'social' && item.key === 'inbox' ? Number(game.inbox?.unread ?? 0) : tab === 'social' && item.key === 'friends' ? Number(game.referralProgram?.pendingCount ?? 0) : tab === 'missions' ? readyMissionCounts[item.key as keyof typeof readyMissionCounts] : undefined }))}
         value={subsections[tab]} onChange={openSubsection} />
 
-      {tab === 'city' && subsections.city === 'map' && <ColonyGuide key={planOwner} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
+      {tab === 'city' && subsections.city === 'map' && !editingMap && <ColonyGuide key={planOwner} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
         focus={activeGuideFocus} onFocusChange={chooseGuideFocus}
-        development={{ resources: s, caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [], supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
-        onAction={navigateGuide} onHelp={() => setHelpOpen(true)} onRefresh={() => { void refresh(); }}
+        development={{ resources: s, oreRate: productionResourceRates?.ore, scienceRate: game.scienceRate,
+              expeditionsEnabled: game.flags?.expeditions, marketEnabled: game.flags?.market,
+              caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
+              supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
+        onAction={navigateGuide} onRefresh={() => { void refresh(); }}
         onClaim={async () => { try { await api('/api/game/tutorial/claim'); } catch (error) { setMessage(''); throw error; } }} />}
 
       {tab === 'city' && <>
         {subsections.city === 'map' && <div data-section-panel="city-map">
 <section className="card cityCard" ref={cityMapRef}>
-          <div className="cardTitleRow"><div><h2>Твой город</h2><p>Центр ур. {s.hq_level} · {game.gridSize}×{game.gridSize} · занято {usedCells} из {totalCells} клеток. Нажми на цех, чтобы открыть очередь; на другое здание или декор — его действия.</p></div></div>
-          <button type="button" className="cityComfortSummary" onClick={() => openSubsection('decor')}><span><GameIcon name="comfort" size={18} />Комфорт <strong>{comfort.score}/100</strong></span><span>Благоустроить<GameIcon name="arrow" size={15} /></span></button>
-          {(placementType || decorPlacementType || moveBuildingId || moveDecorId) && <div className="mapModeBar">
-            <span><GameIcon name={placementType ? 'build' : decorPlacementType ? 'decor' : 'move'} size={17} /> {placementType ? 'Размещение здания' : decorPlacementType ? 'Размещение декора' : moveDecorId ? 'Перемещение декора' : 'Перемещение здания'}</span>
-            <button className="miniButton" disabled={busy} onClick={cancelMapAction}>Отмена</button>
+          <h2 className="gameSrOnly">Карта города</h2>
+          {!editingMap && <div className="cityMapTools">
+            <button type="button" className="miniButton" aria-label={`Комфорт ${comfort.score} из 100. Открыть декор`} onClick={() => openSubsection('decor')}>
+              <GameIcon name="comfort" size={17} />Комфорт {comfort.score}/100<GameIcon name="arrow" size={14} />{!hasFoundry && 'Декор'}
+            </button>
+            {hasFoundry && <button type="button" className="miniButton" aria-pressed={productionNetworkVisible} onClick={() => setProductionNetworkVisible(value => !value)}>
+              <GameIcon name="network" size={17} />{productionNetworkVisible ? 'Скрыть связи' : 'Связи цехов'}
+            </button>}
           </div>}
-          {placementType && (() => { const item = game.catalog?.find((entry: any) => entry.type === placementType); return item && <div className="placementPreview"><BuildingArt type={placementType} /><div><strong>{item.name}</strong>{costDisplay(item.baseBuildCost)}<small>{placementType === 'foundry' ? 'Выбери свободную клетку, сравни связи и подтверди строительство. Ресурсы спишутся после подтверждения.' : 'Нажми на свободную клетку. Ресурсы спишутся при выборе места.'}</small></div></div>; })()}
-          {decorPlacementType && (() => { const item = game.decorCatalog?.find((entry: any) => entry.type === decorPlacementType); return item && <div className="placementPreview"><DecorArt type={decorPlacementType} /><div><strong>{item.name}</strong><GameAmount resource="credits">{n(item.credits)}</GameAmount><small>Комфорт +{comfortPlacementGain(game.decor ?? [], decorPlacementType)}. Нажми свободную клетку для размещения.</small></div></div>; })()}
-          {!placementType && !decorPlacementType && !moveBuildingId && !moveDecorId && <div className="cityNetworkControl"><button type="button" className="miniButton" aria-pressed={productionNetworkVisible} onClick={() => setProductionNetworkVisible(value => !value)}><GameIcon name="network" size={17} />Связи производства</button><span>{productionNetworkVisible ? 'Доступные связи, не активные заказы' : 'Покажи полезное соседство'}</span></div>}
+          {editingMap && <div className="mapModeBar">
+            <div className="mapModeItem">
+              {placementType ? <BuildingArt type={placementType} /> : decorPlacementType ? <DecorArt type={decorPlacementType} /> : <GameIcon name="move" size={22} />}
+              <div><strong>{plannedName || 'Перемещение'}</strong>
+                <span>{site ? `Клетка ${site.x + 1}:${site.y + 1}` : checkingSite ? 'Выбери место на карте' : 'Выбери новое место · бесплатно'}</span>
+              </div>
+            </div>
+            <button type="button" className="miniButton" disabled={busy} onClick={cancelMapAction}>Отмена</button>
+          </div>}
+          {checkingSite && !site && <div className="placementEstimate">
+            {movingFoundry ? 'Перенос бесплатный' : placementCost ? costDisplay(placementCost) : 'Обнови данные колонии'}
+            {plannedDuration > 0 && <span><GameIcon name="clock" size={15} />{durationText(plannedDuration)}</span>}
+            {plannedDecor && <span>Комфорт +{comfortPlacementGain(game.decor ?? [], decorPlacementType!)}</span>}
+            {!movingFoundry && <small>Оплата после подтверждения</small>}
+          </div>}
+          {!editingMap && <div ref={mapFeedbackRef}>
+            {constructionNotice('map')}
+            {constructionFeedback?.target === 'map' && constructionFeedback.error && usedCells >= totalCells && <div className="buildNudge">
+              {game.decor?.length > 0 && <button type="button" className="miniButton" onClick={() => navigateGuide('decor')}>К декору</button>}
+              {Number(s.hq_level) < 5 && <button type="button" className="miniButton" onClick={() => navigateGuide('upgrade_hq')}>Открыть базу</button>}
+            </div>}
+          </div>}
           <CityGrid
             buildings={game.buildings ?? []}
             decor={game.decor ?? []}
@@ -1015,16 +1160,11 @@ export default function Home() {
             moveMode={!!moveBuildingId || !!moveDecorId}
             planningType={placementType ?? (game.buildings ?? []).find((building: any) => building.id === moveBuildingId)?.type}
             movingBuildingId={moveBuildingId ?? undefined}
-            productionNetwork={productionNetworkVisible}
+            productionNetwork={hasFoundry && productionNetworkVisible && !editingMap}
             production={{ jobs: game.activeJobs, currentParts: s.parts, partsCapacity: game.caps?.parts == null ? undefined : Math.max(0, Number(game.caps.parts) - Number(game.escrow?.parts ?? 0)) }}
-            onFoundryQueue={id => {
-              if (!(game.buildings ?? []).some((building: any) => building.id === id && building.type === 'foundry')) return;
-              navigateGuide('production');
-              guideNavigationPending.current = null;
-              setSelectedBuildingId(id);
-              setRequestedProductionQueue({ owner: planOwner, buildingId: id, requestId: ++productionQueueVersion.current });
-            }}
-            planningCell={planningFoundry && foundrySite?.available ? planningCell : null}
+            onFoundryQueue={id => navigateGuide(`queue:${id}`)}
+            planningDecorType={decorPlacementType ?? undefined}
+            planningCell={site}
             theme={equippedTheme}
             weather={equippedWeather}
             buildingSkin={equippedBuildingSkin}
@@ -1033,24 +1173,45 @@ export default function Home() {
             badge={equippedBadge}
             onCell={handleCityCell}
           />
-          {planningFoundry && foundrySite?.available && sitePreview && planningCell && <div className="foundrySitePreview" ref={foundryPlanningRef} tabIndex={-1} data-foundry-site-preview>
-            <FoundryLinksCard preview={sitePreview} title={`Цех · клетка ${planningCell.x + 1}:${planningCell.y + 1}`} caption={`Стандартный сплав · обычный режим · 1 цикл. ${movingFoundry ? 'Сравнение новых заказов после переноса; оплаченная очередь сохранится.' : 'Связи будут доступны после завершения строительства, если соседние поставщики работают.'}`}>
-              <div className="foundrySiteCost">{movingFoundry ? 'Перемещение бесплатно' : <>Стоимость строительства {costDisplay(foundryPlacementCost)}</>}</div>
-              {!movingFoundry && <ResourceShortage cost={foundryPlacementCost} resources={s} />}
-              <div className="foundrySiteActions"><button type="button" className="action" disabled={busy || !foundrySiteAffordable} onClick={() => void confirmFoundrySite()}>{movingFoundry ? 'Переместить сюда' : 'Построить здесь'}</button><button type="button" className="miniButton" disabled={busy} onClick={() => { setPlanningCell(null); cityMapRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' }); }}>Другое место</button></div>
-            </FoundryLinksCard>
+          {site && <div className="placementConfirmation" ref={placementRef} tabIndex={-1}
+            data-foundry-site-preview={planningFoundry || undefined} aria-label="Подтверждение места">
+            <div className="placementLocation"><strong>{plannedName} · {site.x + 1}:{site.y + 1}</strong>
+              {plannedDuration > 0 && <span><GameIcon name="clock" size={15} />{durationText(plannedDuration)}</span>}
+              {plannedDecor && <span>Комфорт +{comfortPlacementGain(game.decor ?? [], decorPlacementType!)}</span>}
+            </div>
+            {sitePreview && <FoundryLinksCard preview={sitePreview} title="Соседство цеха"
+              caption={movingFoundry ? 'Оплаченные заказы сохранятся.' : 'Экономия на одном цикле стандартного сплава.'} />}
+            <div className="placementPrice">{movingFoundry ? 'Перенос бесплатный' : placementCost ? <>Спишется {costDisplay(placementCost)}</> : 'Не удалось получить цену'}</div>
+            <div className="placementActions">
+              <button type="button" className="action" disabled={busy || placementBlocked} onClick={() => void confirmMapSite()}>
+                {movingFoundry ? 'Переместить сюда' : decorPlacementType ? 'Разместить здесь' : 'Построить здесь'}
+              </button>
+              <button type="button" className="miniButton" disabled={busy} onClick={changeSite}>Другое место</button>
+            </div>
           </div>}
-          {!placementType && !decorPlacementType && !moveBuildingId && !moveDecorId && <CityActionDock
-            items={cityActionItems({ ...game, comfort })} busy={busy}
-            onAction={action => action === 'share' ? shareCity() : navigateGuide(cityActionItems(game).find(item => item.key === action)?.action ?? action)} />}
-          <div className="mapFeedback" ref={mapFeedbackRef}>
+          {editingMap && <div className="mapFeedback" ref={mapFeedbackRef}>
             {constructionNotice('map')}
-            {placementType && !sitePreview && <ResourceShortage cost={game.catalog?.find((item: any) => item.type === placementType)?.baseBuildCost} resources={s} />}
-            {decorPlacementType && <ResourceShortage cost={{ credits: Number(game.decorCatalog?.find((item: any) => item.type === decorPlacementType)?.credits ?? 0) }} resources={s} />}
-          </div>
+            {checkingSite && !movingFoundry && <>
+              <ResourceShortage cost={placementCost} resources={s} />
+              {queueBlocked && <p role="status">Все места в очереди заняты ({queue.count}/{queue.limit}).</p>}
+              {(queueBlocked || !placementCost) && <button type="button" className="miniButton" disabled={busy} onClick={() => void refresh()}>Обновить</button>}
+              {placementBudget.missing.credits && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide(earnings.action)}>{earnings.label}</button>}
+              {placementBudget.missing.ore && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide('building:mine')}>К шахте</button>}
+              {placementBudget.missing.parts && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide('production')}>К цехам</button>}
+            </>}
+          </div>}
+          {!editingMap && <CityActionDock items={dockActions} busy={busy}
+            onAction={action => action === 'share' ? shareCity() : navigateGuide(dockActions.find(item => item.key === action)?.action ?? action)} />}
         </section>
 
-        <CityActionSheet open={inspectorOpen && !!(selectedBuilding || selectedDecor)} title="Действия на карте" onClose={() => setInspectorOpen(false)}>
+        <CityActionSheet open={inspectorOpen && !!(activeSite || selectedBuilding || selectedDecor)}
+          title={activeSite ? 'Что разместить?' : 'Действия на карте'}
+          eyebrow={activeSite ? `Клетка ${suggestedLocation} · Что разместить?` : undefined}
+          onClose={() => { setInspectorOpen(false); setMapSite(null); }}>
+        {activeSite && !editingMap && <div className="siteCatalogActions">
+          <button type="button" className="action" disabled={busy} onClick={() => openSiteCatalog('build')}><GameIcon name="build" size={19} />Постройки<GameIcon name="arrow" size={17} /></button>
+          <button type="button" className="action secondary" disabled={busy} onClick={() => openSiteCatalog('decor')}><GameIcon name="decor" size={19} />Декор<GameIcon name="arrow" size={17} /></button>
+        </div>}
         {selectedBuilding && <section className="card buildingInspector">
           {(() => {
             const cfg = game.catalog.find((x: any) => x.type === selectedBuilding.type);
@@ -1058,10 +1219,12 @@ export default function Home() {
             const upgradePreview = buildingUpgradePreview(selectedBuilding, upgradeContext);
             const hourlyProduction = buildingHourlyProduction(selectedBuilding, upgradeContext);
             const linksPreview = foundryLinksPreview(selectedBuilding, game.buildings ?? []);
+            const upgrade = selectedBuilding.status === 'active' ? selectedBuilding.nextUpgrade : null;
+            const upgradeNeeds = goalBudget({ cost: upgrade?.cost ?? {}, resources: s, caps: game.caps, escrow: game.escrow });
+            const upgradeBlocked = queue.full || Object.keys(upgradeNeeds.missing).length > 0;
+            const hasWarehouse = (game.buildings ?? []).some((building: any) => building.type === 'warehouse');
             return <>
               <div className="inspectorHead"><div className="inspectorEmoji"><BuildingArt type={selectedBuilding.type} /></div><div><h2>{cfg?.name ?? selectedBuilding.type}</h2><p>Уровень {selectedBuilding.level} · клетка {Number(selectedBuilding.x) + 1}:{Number(selectedBuilding.y) + 1}</p></div></div>
-              {cfg?.description && <p className="buildingPurpose">{cfg.description}</p>}
-              {selectedBuilding.type === 'hq' && <details className="inspectorUnlocks"><summary>Что открывают уровни базы</summary><p>Уровень 2 открывает исследовательский центр. Уровень 3 даёт новые здания и карту 7×7, уровень 5 расширяет её до 8×8.</p></details>}
               <div className="inspectorStats">
                 <div><span>Статус</span><b>{selectedBuilding.status === 'active' ? 'Работает' : `${selectedBuilding.status === 'upgrading' ? 'Улучшается' : 'Строится'} → ур. ${selectedBuilding.target_level}`}</b></div>
                 {!upgradePreview && <div><span>Производство</span><b>{selectedBuilding.status !== 'active' && (selectedBuilding.production || selectedBuilding.type === 'research_lab') ? 'Возобновится после работ' : productionText(hourlyProduction, selectedBuilding.type)}</b></div>}
@@ -1074,13 +1237,43 @@ export default function Home() {
               <ConstructionStatus building={selectedBuilding} busy={busy} onRefresh={() => { void refresh(); }} />
               {linksPreview && <FoundryLinksCard preview={linksPreview} caption="Стандартный сплав · обычный режим · 1 цикл. Выбор откроет этот вариант в производстве без запуска." disabled={busy} onChooseLink={link => chooseProductionLink(selectedBuilding.id, link)} />}
               <BuildingUpgradePreview preview={upgradePreview} />
-              {selectedBuilding.status === 'active' && (selectedBuilding.nextUpgrade ? <div className="upgradeBox"><span>Следующий уровень: {selectedBuilding.nextUpgrade.level}</span><b>{costDisplay(selectedBuilding.nextUpgrade.cost)}</b>{Number(selectedBuilding.nextUpgrade.timeSec) > 0 && <small className="inspectorUpgradeTime"><GameIcon name="clock" size={14} /> {durationText(selectedBuilding.nextUpgrade.timeSec)}</small>}</div> : <p className="finePrint">Достигнут максимальный уровень здания.</p>)}
-              <div className="grid2">
-                <button className="action" disabled={busy || selectedBuilding.status !== 'active' || !selectedBuilding.nextUpgrade} onClick={() => constructionAction(`upgrade:${selectedBuilding.id}`, '/api/game/building/upgrade', { buildingId: selectedBuilding.id }, 'Улучшение запущено')}><GameIcon name="upgrade" size={17} /> Улучшить</button>
-                <button className="action secondary" disabled={busy || selectedBuilding.status !== 'active'} onClick={() => beginMove(selectedBuilding)}><GameIcon name="move" size={17} /> Переместить</button>
-              </div>
-              {selectedBuilding.status === 'active' && <ResourceShortage cost={selectedBuilding.nextUpgrade?.cost} resources={s} />}
+              {upgrade && <>
+                <div className="upgradeBox">
+                  <span>Стоимость улучшения</span><b>{costDisplay(upgrade.cost)}</b>
+                  {Number(upgrade.timeSec) > 0 && <small className="inspectorUpgradeTime"><GameIcon name="clock" size={14} />{durationText(upgrade.timeSec)}</small>}
+                </div>
+                <ResourceShortage cost={upgrade.cost} resources={s} />
+                {upgradeNeeds.storageLimits.length > 0 ? <div className="buildNudge">
+                  <span>Нужна дополнительная вместимость {costDisplay(upgradeNeeds.capacityMissing)}</span>
+                  {upgradeNeeds.storageLimits.some(limit => limit.required > limit.capacity) && <button type="button" className="miniButton" onClick={() => navigateGuide(hasWarehouse ? 'building:warehouse' : 'warehouse')}>{hasWarehouse ? 'Открыть склад' : 'Найти склад'}</button>}
+                  {upgradeNeeds.storageLimits.some(limit => limit.reserved > 0) && <button type="button" className="miniButton" onClick={() => navigateGuide('sales')}>Мои продажи</button>}
+                </div> : upgradeBlocked && <div className="buildNudge">
+                  {upgradeNeeds.missing.parts && <button type="button" className="miniButton" onClick={() => navigateGuide('production')}>К цехам</button>}
+                  {upgradeNeeds.missing.credits && <button type="button" className="miniButton" onClick={() => navigateGuide(earnings.action)}>{earnings.label}</button>}
+                  {upgradeNeeds.missing.ore && selectedBuilding.type !== 'mine' && <button type="button" className="miniButton" onClick={() => navigateGuide('building:mine')}>К шахте</button>}
+                </div>}
+                {queue.full && <div className="buildNudge" role="status">Очередь заполнена ({queue.count}/{queue.limit})
+                  <button type="button" className="miniButton" disabled={busy} onClick={() => void refresh()}>Обновить</button>
+                </div>}
+              </>}
+              {selectedBuilding.status === 'active' && <>
+                {!upgrade && <p className="finePrint">Достигнут максимальный уровень.</p>}
+                <div className="inspectorActions">
+                  {upgrade && <button type="button" className="action" disabled={busy || upgradeBlocked} onClick={() => constructionAction(`upgrade:${selectedBuilding.id}`, '/api/game/building/upgrade', { buildingId: selectedBuilding.id }, 'Улучшение запущено')}>
+                    <GameIcon name="upgrade" size={17} /> Улучшить до ур. {upgrade.level}
+                  </button>}
+                  <button type="button" className="action secondary" disabled={busy || usedCells >= totalCells} onClick={() => beginMove(selectedBuilding)}>
+                    <GameIcon name="move" size={17} /> Переместить
+                  </button>
+                </div>
+                {usedCells >= totalCells && <p className="finePrint">Для переноса нужна свободная клетка.</p>}
+              </>}
               {constructionNotice(`upgrade:${selectedBuilding.id}`)}
+              {(cfg?.description || selectedBuilding.type === 'hq') && <details className="gameDetails" key={selectedBuilding.id}>
+                <summary>{selectedBuilding.type === 'hq' ? 'Уровни базы' : 'О здании'}</summary>
+                {cfg?.description && <p>{cfg.description}</p>}
+                {selectedBuilding.type === 'hq' && <p>На уровне 2 доступен исследовательский центр. На уровне 3 появятся новые здания и карта 7×7, на уровне 5 карта расширится до 8×8.</p>}
+              </details>}
             </>;
           })()}
         </section>}
@@ -1113,6 +1306,10 @@ export default function Home() {
             requiredParts: selectedSupply.remaining.parts, ready: selectedSupply.ready, completed: selectedSupply.completed,
           } : undefined}
           onSupplyProjects={() => navigateGuide('supplies')}
+          onSales={Number(game.escrow?.parts) > 0 ? () => navigateGuide('sales') : undefined}
+          goalFocus={activeGuideFocus}
+          onLabGoal={game.tutorial?.completed && s.hq_level >= 2 && !(game.buildings ?? []).some((building: any) => building.type === 'research_lab')
+            ? () => openSubsection('map') : undefined}
           selectedRecipe={requestedProductionRecipe}
           requestedLink={requestedProductionLink}
           queueFocus={tab === 'city' && subsections.city === 'production' && requestedProductionQueue?.owner === planOwner ? requestedProductionQueue : null}
@@ -1128,24 +1325,26 @@ export default function Home() {
           onStart={startProduction}
           onResearch={(key) => navigateGuide(`research:${key}`)}
           onRefresh={() => { void refresh(); }}
-          onBuild={() => beginPlacement('foundry', 'Литейный цех')}
+          onBuild={() => beginPlacement('foundry')}
           onSelectBuilding={(id) => { clearProductionQueueFocus(); setSelectedBuildingId(id); setSelectedDecorId(null); setConstructionFeedback(null); showSection('city', 'map'); setInspectorOpen(true); guideNavigationPending.current = 'map'; setGuideNavigationVersion(version => version + 1); }}
-          feedback={constructionFeedback?.target.startsWith('production:') ? constructionNotice(constructionFeedback.target) : undefined}
+          feedback={constructionFeedback?.target.startsWith('production:') && (constructionFeedback.error ||
+            (game.activeJobs ?? []).some((job: any) => constructionFeedback.target === `production:${job.building_id}`))
+            ? constructionNotice(constructionFeedback.target) : undefined}
         /></div>
         </div>
         {subsections.city === 'contracts' && <div data-section-panel="city-contracts">
 <div ref={contractsRef}>
         <SectionTabs label="Поставки колонии" value={supplyView} items={[
-          { key: 'projects', label: 'Проекты', icon: 'build', badge: supplyProjects.filter(project => project.ready).length },
           { key: 'contracts', label: 'Контракты', icon: 'contracts' },
+          { key: 'projects', label: 'Проекты', icon: 'build', badge: supplyProjects.filter(project => project.ready).length },
         ]} onChange={key => setSupplyView(key as 'projects' | 'contracts')} />
         <div hidden={supplyView !== 'projects'}><SupplyProjectsPanel key={planOwner}
           state={game.supplyProjects} resources={s} queuedParts={(game.activeJobs ?? []).reduce((total: number, job: any) => total + Number(job.parts_reward), 0)} ownerKey={planOwner} selectedProjectKey={selectedSupply?.id ?? ''}
           onSelectProject={chooseSupplyProject} busy={busy}
           onAction={async body => { try { return await api('/api/game/supply-projects', body); } catch (error) { setMessage(''); throw error; } }}
-          onBuildLogistics={() => beginPlacement('logistics', 'Логистический центр')}
+          onBuildLogistics={() => beginPlacement('logistics')}
           onUpgradeHq={() => navigateGuide('upgrade_hq')}
-          onProduction={() => navigateGuide('production')} onRefresh={() => { void refresh(); }}
+          onProduction={() => { chooseGuideFocus('supplies'); navigateGuide('production'); }} onRefresh={() => { void refresh(); }}
           researchGoal={researchScienceGoal} onResearch={key => navigateGuide(key ? `research:${key}` : 'research')}
           onOpenCollection={() => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>
@@ -1156,7 +1355,8 @@ export default function Home() {
             try { return await api('/api/game/contracts/complete', { contractId }); }
             catch (error) { setMessage(''); throw error; }
           }}
-          onBuild={() => beginPlacement('trade_hub', 'Торговый узел')}
+          onBuild={() => beginPlacement('trade_hub')}
+          onOpenMine={() => navigateGuide('building:mine')}
           onProduction={() => navigateGuide('production')}
           onRefresh={() => { void refresh(); }}
         /></div></div>
@@ -1194,7 +1394,7 @@ export default function Home() {
             hqLevel={Number(s.hq_level)} completedResearch={game.research?.completed ?? []} resources={s} busy={busy}
             freeCells={Math.max(0, totalCells - usedCells)} highestComfort={Number(game.stats?.max_comfort ?? comfort.score)}
             onOpenMap={() => showSection('city', 'map')} onFindOnMap={findPlacedDecor}
-            onPlace={beginDecorPlacement} onResearch={chooseResearchTarget}
+            onPlace={beginDecorPlacement} suggestedLocation={suggestedLocation} onResearch={chooseResearchTarget}
             onUpgradeHq={() => navigateGuide('upgrade_hq')} onAchievements={() => openAchievements('comfort')} />
         </div>}
       </>}
@@ -1235,7 +1435,8 @@ export default function Home() {
             try { await api('/api/game/research/start', { researchKey }); }
             catch (error) { setMessage(''); throw error; }
           }}
-          onBuildLab={() => beginPlacement('research_lab', 'Исследовательский центр')}
+          onBuildLab={() => beginPlacement('research_lab')}
+          onContracts={() => navigateGuide('contracts')} expeditionsUnlocked={!expeditionsLocked}
           onBuild={beginPlacement}
           onRefresh={() => { void refresh(); }}
         /></div>}
@@ -1244,7 +1445,9 @@ export default function Home() {
 <section className="card" id="colony-buildings" ref={buildingCatalogRef}>
           <BuildingCatalog catalog={game.catalog ?? []} buildings={game.buildings ?? []}
             hqLevel={Number(s.hq_level)} resources={s} busy={busy}
-            category={catalogCategory} onCategoryChange={setCatalogCategory}
+            freeCells={Math.max(0, totalCells - usedCells)} onOpenMap={() => navigateGuide('map')}
+            onRefresh={() => { void refresh(); }} onProduction={() => navigateGuide('production')}
+            category={catalogCategory} onCategoryChange={setCatalogCategory} suggestedLocation={suggestedLocation}
             onBuild={beginPlacement} onPlanResearch={chooseResearchTarget}
             onUpgradeHq={() => navigateGuide('upgrade_hq')} />
         </section>
@@ -1275,7 +1478,7 @@ export default function Home() {
             try { return await api('/api/game/expedition/resolve', { expeditionId, choiceId }); }
             catch (error) { setMessage(''); throw error; }
           }}
-          onBuild={() => (game.buildings ?? []).some((building: any) => building.type === 'expedition_center') ? navigateGuide('building:expedition_center') : beginPlacement('expedition_center', 'Центр экспедиций')}
+          onBuild={() => (game.buildings ?? []).some((building: any) => building.type === 'expedition_center') ? navigateGuide('building:expedition_center') : beginPlacement('expedition_center')}
           onUpgradeHq={() => navigateGuide('upgrade_hq')}
           onResearch={(key) => navigateGuide(key ? `research:${key}` : 'research')}
           onRefresh={() => { void refresh(); }}
@@ -1292,7 +1495,7 @@ export default function Home() {
         </div>}
       </>}
 
-      {tab === 'market' && <div data-section-panel={`market-${subsections.market}`}>{marketLocked && subsections.market !== 'mine' ? <FeatureUnlock feature="market" busy={busy} onResearch={chooseResearchTarget} /> : <MarketPanel
+      {tab === 'market' && <div data-section-panel={`market-${subsections.market}`}>{marketLocked && subsections.market !== 'mine' ? <FeatureUnlock feature="market" busy={busy} onResearch={chooseResearchTarget} /> : <MarketPanel onContracts={() => navigateGuide('contracts')}
         key={planOwner} market={game.market} view={subsections.market as 'buy' | 'sell' | 'mine' | 'prices'}
         tradeHub={(game.buildings ?? []).find((building: any) => building.type === 'trade_hub' && building.status === 'active') ?? (game.buildings ?? []).find((building: any) => building.type === 'trade_hub')}
         resources={s} userId={String(game.userId ?? '')} featureEnabled={game.flags?.market !== false} busy={busy}
@@ -1301,7 +1504,7 @@ export default function Home() {
         onBuy={async (body) => { try { return await api('/api/market/order/buy', body); } catch (error) { setMessage(''); throw error; } }}
         onCancel={async (orderId) => { try { return await api('/api/market/order/cancel', { orderId }); } catch (error) { setMessage(''); throw error; } }}
         onOwnOrders={() => showSectionFromGuide('market', 'mine')}
-        onBuild={() => (game.buildings ?? []).some((building: any) => building.type === 'trade_hub') ? navigateGuide('building:trade_hub') : beginPlacement('trade_hub', 'Торговый узел')} onRefresh={() => { void refresh(); }}
+        onBuild={() => (game.buildings ?? []).some((building: any) => building.type === 'trade_hub') ? navigateGuide('building:trade_hub') : beginPlacement('trade_hub')} onRefresh={() => { void refresh(); }}
       />}</div>}
 
       {tab === 'missions' && <>
@@ -1450,7 +1653,7 @@ export default function Home() {
             onRead={async (ids) => { try { const data = await api('/api/inbox/read', { ids }); return data.inbox ?? data.inboxCounts; } catch (error) { setMessage(''); throw error; } }} />
         </div>}
         {subsections.social === 'settings' && <div data-section-panel="social-settings">
-        <ColonyGuideEntry onOpen={() => setHelpOpen(true)} />
+        <ColonyGuideEntry onOpen={() => setHelpTopic('resources')} />
         <AudioSettings />
         <NotificationSettings key={planOwner + ':notifications'} preferences={game.notifications} available={game.flags?.notifications !== false} busy={busy}
           onChange={async enabled => {
@@ -1490,8 +1693,33 @@ export default function Home() {
         </>}
       </section>}
 
-      <nav className="tabs">
-        {([{ key:'city', label:'Город', icon:'city' }, { key:'build', label:'Развитие', icon:'research' }, { key:'market', label:'Рынок', icon:'market' }, { key:'missions', label:'Задания', icon:'missions' }, { key:'shop', label:'Магазин', icon:'shop' }, { key:'social', label:'Связи', icon:'social' }] as const).map((item) => <button key={item.key} className={`tab ${tab===item.key?'active':''}`} aria-current={tab===item.key?'page':undefined} aria-label={item.key === 'market' && marketLocked ? 'Рынок. Открывается исследованием' : undefined} onClick={()=>openSection(item.key)}><span className="navigationIcon" aria-hidden="true"><GameIcon name={item.icon} size={22} />{item.key === 'market' && marketLocked && <span className="navigationLock"><GameIcon name="lock" size={10} /></span>}</span><span>{item.label}</span></button>)}
+      {tab === 'city' && game.flags?.closed_beta_banner && <details className="betaBanner compactBeta"><summary><GameIcon name="research" size={14} />Тестовая версия · {APP_VERSION}</summary><span>Баланс и механики ещё меняются. Прогресс тестовой версии может корректироваться перед публичным запуском.</span></details>}
+
+      <nav className="tabs" aria-label="Разделы колонии">
+        {tutorialReward && <button type="button" className="tutorialReturn" onClick={() => openMainTab('city')}>
+          <span><GameIcon name="gift" size={19} />Шаг {game.tutorial.step + 1} выполнен</span>
+          <strong>К награде<GameIcon name="arrow" size={16} /></strong>
+        </button>}
+        {([
+          { key: 'city', icon: 'city' }, { key: 'build', icon: 'research' }, { key: 'market', icon: 'market' },
+          { key: 'missions', icon: 'missions' }, { key: 'shop', icon: 'shop' }, { key: 'social', icon: 'social' },
+        ] as const).map(item => {
+          const label = SECTION_TITLES[item.key];
+          const badge = item.key === 'missions' ? readyRewards : item.key === 'social' ? Number(game.inbox?.unread ?? 0) : 0;
+          const locked = item.key === 'market' && marketLocked;
+          return <button type="button" key={item.key} className={`tab ${tab === item.key ? 'active' : ''}`}
+            aria-current={tab === item.key ? 'page' : undefined}
+            aria-label={locked ? 'Рынок. Открывается исследованием' : badge > 0
+              ? `${label}. ${item.key === 'missions' ? 'Готовых наград' : 'Непрочитанных сообщений'} — ${badge}` : undefined}
+            onClick={() => openMainTab(item.key)}>
+            <span className="navigationIcon" aria-hidden="true">
+              <GameIcon name={item.icon} size={22} />
+              {locked && <span className="navigationLock"><GameIcon name="lock" size={10} /></span>}
+              {badge > 0 && <span className="navigationBadge">{badge > 99 ? '99+' : badge}</span>}
+            </span>
+            <span>{label}</span>
+          </button>;
+        })}
       </nav>
     </main>
   );

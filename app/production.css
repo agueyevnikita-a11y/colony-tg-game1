@@ -3,24 +3,46 @@
 .productionSupplyHeading { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }.productionSupplyHeading>.gameIcon { flex:none; }.productionSupplyHeading>div { flex:1 1 130px; min-width:0; }.productionSupplyHeading strong { display:block; overflow-wrap:anywhere; font-size:12px; line-height:1.5; }.productionSupplyHeading small { display:block; margin-top:3px; color:var(--muted); font-size:10px; line-height:1.5; }.productionSupplyHeading .miniButton { font-size:10px; }
 .productionSupplyNumbers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; font-size:11px; }.productionSupplyNumbers>span,.productionSupplyNumbers>strong { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; }.productionSupplyNumbers>span { color:var(--muted); }.productionSupplyNumbers>strong { color:var(--accent); }
 .productionPanel .productionSupplyGoal p { margin:9px 0 0; color:var(--muted); font-size:11px; line-height:1.55; overflow-wrap:anywhere; }.productionSupplyApply { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; width:100%; font-size:11px; }
-.colonyApp .productionPanel .miniButton { min-height:44px; }
+.colonyApp .productionPanel .miniButton { min-height:44px; white-space:normal; overflow-wrap:anywhere; }
+.productionFirstSteps,.productionAlternative { display:grid; gap:7px; padding:13px; border:1px solid rgba(133,221,191,.3); border-radius:14px; background:linear-gradient(130deg,rgba(133,221,191,.08),rgba(8,24,32,.65)); min-width:0; }
+.productionFirstSteps>div+div { border-top:1px solid var(--line); padding-top:11px; }
+.productionFirstSteps>div { display:grid; gap:7px; min-width:0; padding-bottom:4px; }
+.productionFirstSteps strong,.productionAlternative strong { font-size:13px; color:var(--accent); }
+.productionFirstSteps .resourceShortage { margin:0; }
+.productionFirstSteps~.productionStart { margin-top:12px; }
+.productionBatchPreview,.productionCountdown { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; font-variant-numeric:tabular-nums; }
+.productionBatchPreview>span:last-child { display:inline-flex; align-items:center; gap:4px; margin-left:auto; color:var(--muted); font-size:12px; }
+.productionBatchPreview>.gameIcon { color:var(--accent); }
+.productionCountdown { margin-top:8px; color:var(--accent); }
+.productionAlternative { margin:0 0 12px; }
+.productionAlternative small { font-size:12px; line-height:1.55; color:var(--muted); }
+.productionAlternative .miniButton { margin-top:4px; border-color:var(--accent); color:var(--accent); }
+.productionShortage { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.productionShortage .resourceShortage { margin:0; }
 .productionBadge { flex-shrink:0; padding:5px 8px; border:1px solid var(--line); border-radius:9px; color:var(--muted); font-size:11px; }
-.productionWorkshopRow { display:flex; align-items:center; gap:8px; }
+.productionWorkshopRow { display:flex; align-items:center; gap:8px; scroll-margin-top:16px; }
+.productionWorkshopRow:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:8px; }
+.productionWorkshopRow:has(.productionSingleWorkshop) { margin:0 0 12px; }
+.productionSingleWorkshop { display:flex; flex:1; align-items:center; flex-wrap:wrap; gap:4px 8px; min-width:0; font-size:13px; }
+.productionSingleWorkshop > span { color:var(--muted); font-size:12px; }
 .productionWorkshopRow .productionSelect { flex:1; min-width:0; }
-.productionWorkshopRow > button { flex-shrink:0; margin-top:7px; }
+.productionWorkshopRow > button { flex-shrink:0; }
+.productionWorkshopRow .productionSelect + button { margin-top:7px; }
 .productionSelect { display:flex; flex-direction:column; gap:6px; margin:4px 0 15px; color:var(--muted); font-size:11px; }
 .productionSelect select { width:100%; min-width:0; min-height:44px; border:1px solid var(--line); border-radius:12px; padding:11px 9px; background:var(--panel2); color:var(--text); font:inherit; font-size:13px; }
 .productionReadySummary { min-width:0; margin:0 0 12px; padding:11px; border:1px solid rgba(133,221,191,.28); border-radius:12px; background:rgba(133,221,191,.05); }
 .productionReadySummary > div:first-child { display:flex; align-items:center; gap:7px; }
 .productionReadySummary > div:first-child > .gameIcon { flex:none; }
-.productionReadySummary strong { font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.productionReadySummary strong { font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
 .productionPanel .productionReadySummary p { margin:7px 0 0; color:var(--muted); font-size:11px; line-height:1.55; overflow-wrap:anywhere; }
 .productionReadyActions { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
 .productionReadyActions > button { flex:1 1 180px; min-width:0; min-height:44px; white-space:normal; font-size:11px; }
+.productionPanel .productionReadySummary p.productionBlocked { color:#ffd997; font-size:12px; }
+.productionReadyActions > .productionCollect { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; background:var(--accent); color:#0a201d; font-size:13px; }
 .productionQueueStatus { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; margin:0 0 15px; padding:10px; border:1px solid var(--line); border-radius:11px; }
 .productionQueueStatus > div { flex:1 1 140px; min-width:0; }
-.productionQueueStatus strong { display:block; font-size:11px; line-height:1.5; }
-.productionQueueStatus span { display:block; margin-top:4px; color:var(--muted); font-size:10px; line-height:1.5; overflow-wrap:anywhere; }
+.productionQueueStatus strong { display:block; font-size:13px; line-height:1.5; }
+.productionQueueStatus span { display:block; margin-top:4px; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .productionQueueStatus.isFull { border-color:rgba(255,193,87,.25); }
 .productionQueueStatus > button { min-height:44px; font-size:11px; }
 .productionStorageRecovery { min-width:0; margin-top:8px; border-top:1px solid var(--line); }
@@ -34,8 +56,7 @@
 .productionStorageRecovery dd { margin:0; font-variant-numeric:tabular-nums; }
 .productionStorageRecovery>.miniButton,.productionCycleLimit>.miniButton { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; max-width:100%; margin-top:9px; white-space:normal; font-size:11px; }
 .productionAvailableWorkshop { min-width:0; margin:0 0 15px; padding:10px; border:1px solid rgba(135,203,183,.28); border-radius:11px; background:rgba(135,203,183,.045); }
-.productionPanel .productionAvailableWorkshop p { margin:0; color:var(--muted); font-size:11px; line-height:1.55; overflow-wrap:anywhere; }
-.productionAvailableWorkshop>.miniButton { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:0; min-height:44px; max-width:100%; margin:8px 0; white-space:normal; overflow-wrap:anywhere; font-size:11px; }
+.productionAvailableWorkshop>.miniButton { display:flex; align-items:center; justify-content:center; gap:7px; min-width:0; min-height:44px; width:100%; white-space:normal; overflow-wrap:anywhere; font-size:12px; }
 .productionAvailableWorkshop>.miniButton>.gameIcon { flex-shrink:0; }
 .productionPanel .productionCycleLimit p { margin:0; color:inherit; font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
 .productionPanel .productionCycleLimit p+p { margin-top:7px; }
@@ -54,7 +75,7 @@
 .productionSettings > .productionField { padding:0 10px; }
 .productionSettings > .productionField:last-child { margin-bottom:12px; }
 .productionSettings > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:10px; }
-.productionSustainability { margin:0 0 15px; min-width:0; border:1px solid var(--line); border-radius:12px; background:rgba(10,24,33,.2); }
+.productionSustainability { margin:15px 0; min-width:0; border:1px solid var(--line); border-radius:12px; background:rgba(10,24,33,.2); }
 .productionSustainability > summary { display:flex; align-items:center; gap:8px; min-height:58px; padding:10px; list-style:none; cursor:pointer; }
 .productionSustainability > summary::-webkit-details-marker { display:none; }
 .productionSustainability > summary::marker { content:''; }
@@ -122,21 +143,22 @@
 .productionStepper button { min-width:44px; min-height:44px; border:0; background:var(--panel2); color:var(--text); font-size:20px; cursor:pointer; }
 .productionStepper button:disabled { opacity:.4; cursor:default; }
 .productionStepper output { min-width:32px; text-align:center; font-size:14px; font-weight:800; }
-.productionOrder { margin-bottom:12px; border:1px solid rgba(133,221,191,.23); border-radius:13px; background:linear-gradient(145deg,rgba(133,221,191,.055),rgba(14,30,39,.28)); overflow:hidden; }
-.productionOrderHeading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; padding:9px 11px; border-bottom:1px solid var(--line); }
-.productionOrderHeading > strong { font-size:11px; }.productionOrderHeading > span { color:var(--muted); font-size:10px; }
+.productionOrder { margin-bottom:12px; border:1px solid rgba(133,221,191,.32); border-radius:13px; background:linear-gradient(125deg,#0d1d25,rgba(133,221,191,.08)); overflow:hidden; font-variant-numeric:tabular-nums; }
+.productionOrder:focus-visible,.productionReadySummary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .productionQuote { display:grid; grid-template-columns:minmax(0,1.2fr) auto minmax(0,1fr); gap:8px; align-items:center; padding:12px 11px 9px; }
 .productionQuote div { min-width:0; }
 .productionQuote div:last-child { text-align:right; }
-.productionQuote div span { display:block; color:var(--muted); font-size:10px; margin-bottom:5px; }
+.productionQuote > div > span { display:block; color:var(--muted); font-size:12px; margin-bottom:5px; }
 .productionQuote strong { font-size:15px; line-height:1.7; }
-.productionQuote strong > small { font-size:10px; color:var(--muted); font-weight:400; }
-.productionIngredients { display:flex; flex-wrap:wrap; align-items:center; gap:3px 5px; }
-.productionQuote i { color:var(--muted); font-style:normal; }
+.productionQuote strong > small { font-size:12px; color:var(--muted); font-weight:400; }
+.productionIngredients { display:grid; gap:4px; }
+.productionIngredients>span { font-size:12px; color:var(--muted); font-weight:400; }
+.productionIngredients .gameAmount { font-size:14px; color:var(--text); font-weight:700; }
+.productionQuote > div:last-child strong { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:2px 6px; color:var(--accent); font-size:21px; line-height:1.35; }
 .productionArrow { color:var(--accent); }
 .productionPanel p.productionTiming { display:flex; align-items:center; gap:8px; margin:0; padding:9px 11px; border-top:1px solid var(--line); font-size:11px; }
-.productionTiming > span { min-width:0; }.productionTiming strong { display:block; font-size:11px; }.productionTiming small { display:block; color:var(--muted); font-size:10px; line-height:1.5; }
-.productionStart { background:var(--accent); }
+.productionTiming > span { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 8px; flex:1; min-width:0; }.productionTiming strong { color:var(--text); font-size:12px; }.productionTiming small { color:var(--muted); font-size:12px; line-height:1.5; }
+.colonyApp .productionPanel .productionStart { background:var(--accent); color:#0a201d; min-height:48px; font-size:14px; }
 .productionStatus { margin:10px 0; line-height:1.5; }
 .productionPanel .productionStatus p { margin:0; }
 .productionStatus .miniButton { margin-top:9px; }
@@ -157,8 +179,8 @@
 .productionJobBottom > span:last-child { text-align:right; }
 .productionProgress { height:4px; margin-top:9px; border-radius:5px; background:var(--panel2); overflow:hidden; }
 .productionProgress i { display:block; height:100%; background:var(--accent); }
-.productionPanel p.productionStorage { border-radius:10px; padding:9px; font-size:11px; background:rgba(114,228,173,.06); }
-.productionPanel p.productionStorage.isBlocked { color:#ffd997; background:rgba(255,193,87,.07); }
+.productionPanel .productionStorage { border-radius:10px; padding:9px; font-size:12px; background:rgba(114,228,173,.06); }
+.productionPanel .productionStorage.isBlocked { color:#ffd997; background:rgba(255,193,87,.07); margin-bottom:10px; }
 .productionRefresh { margin:0 0 9px; }
 .cityCell.empty.linkPreview { border-color:rgba(114,228,173,.55); background:rgba(114,228,173,.09); }
 .cityCell .cellLinkMarkers { display:flex; align-items:center; justify-content:center; gap:1px; position:absolute; inset:0; font-size:clamp(10px,3vw,16px); pointer-events:none; }

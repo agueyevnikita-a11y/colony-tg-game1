@@ -1,13 +1,24 @@
 .rewardsPanel { min-width:0; scroll-margin-top:14px; }
 .contractsList { display:flex; flex-direction:column; gap:10px; }
 .contractsPanel .miniButton,.contractsPanel .action { min-height:44px; }
-.contractsPanel .contractAvailability { display:flex; align-items:center; gap:5px; margin:8px 0 0; color:var(--muted); font-size:11px; line-height:1.5; }
+.contractsPanel .contractAvailability,.contractHubCost,.contractHubActions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:9px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
+.contractHubCost .gameAmount { color:var(--text); font-weight:650; }
 .contractsPanel .contractAvailability.isReady { color:#b8e4cc; }
+.contractsPanel .contractAvailability .gameAmount { font-weight:650; }
+.contractsPanel .contractComplete { margin-top:10px; font-size:13px; }
+.contractsPanel .rewardShortage { margin:0; }
+.contractsPanel .rewardShortage .miniButton,.contractHubActions .miniButton { max-width:100%; white-space:normal; font-size:12px; }
+.contractsPanel .rewardExchange > div > span { font-size:12px; }
+.contractsPanel .rewardExchange strong { font-size:16px; }
+.contractsPanel .rewardSuccess { margin:0 0 12px; scroll-margin-block:16px calc(105px + env(safe-area-inset-bottom, 0px)); }
+.contractsPanel .rewardSuccess:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.contractEntry.isReady { border-color:rgba(134,208,177,.35); background:rgba(114,228,173,.035); }
+.contractExpired { margin-top:10px; }
 .contractEntry { min-width:0; padding:12px; border:1px solid var(--line); border-radius:13px; background:rgba(10,24,33,.22); }
 .contractEntry.isExpired { border-color:rgba(221,178,117,.23); }
 .rewardEntryHeading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; }
 .rewardEntryHeading h3 { margin:0; font-size:13px; line-height:1.5; }
-.contractDeadline { display:inline-flex; align-items:center; gap:5px; color:var(--muted); font-size:10px; line-height:1.5; }
+.contractDeadline { display:inline-flex; align-items:center; gap:5px; color:var(--muted); font-size:12px; line-height:1.5; font-variant-numeric:tabular-nums; }
 .isExpired .contractDeadline { color:#e4c28c; }
 .rewardExchange { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; margin:12px 0; }
 .rewardExchange > div { min-width:0; }
@@ -17,7 +28,6 @@
 .rewardExchange > div:last-child strong { color:#b8e4cc; }
 .rewardShortage { display:flex; align-items:center; flex-wrap:wrap; gap:5px 8px; margin:9px 0; color:#e7c58d; font-size:12px; line-height:1.6; }
 .rewardShortage .miniButton { margin-left:auto; font-size:10px; }
-.rewardsPanel .contractComplete { font-size:12px; }
 .rewardEmptyState { padding:11px; border:1px solid var(--line); border-radius:12px; background:rgba(16,30,38,.3); }
 .rewardEmptyState > strong { display:flex; align-items:center; gap:6px; font-size:13px; line-height:1.5; }
 .colonyApp .rewardEmptyState > p,.colonyApp .contractExpired > p { font-size:12px; line-height:1.55; }
@@ -33,12 +43,14 @@
 .dailyLoginPanel .pill { flex-shrink:0; font-size:10px; padding:6px 8px; }
 .dailyLoginPanel .cardTitleRow > div { min-width:0; }
 .dailyLoginPanel .dailyRewardContent > .action,.colonyApp .dailyLoginPanel .miniButton,.dailyLoginPanel .miniButton { min-height:44px; white-space:normal; }
-.dailyRewardContent { padding:11px; border:1px solid var(--line); border-radius:12px; background:rgba(16,30,38,.3); }
-.dailyRewardSummary { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.dailyRewardContent { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:11px; border:1px solid var(--line); border-radius:12px; background:rgba(16,30,38,.3); }
+.dailyRewardSummary { display:flex; flex:1 1 98px; flex-direction:column; gap:4px; }
 .dailyRewardSummary > span { color:var(--muted); font-size:12px; }
 .dailyRewardSummary > strong { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:14px; }
-.dailyRewardContent > .action { font-size:12px; }
-.colonyApp .dailyLoginPanel .dailyReset { margin:10px 0 0; font-size:11px; line-height:1.5; color:var(--muted); }
+.dailyRewardContent[data-daily-status="ready"] { background:rgba(95,197,148,.08); border-color:rgba(128,209,171,.38); }
+.dailyRewardContent > [data-daily-claim] { color:#10221c; background:#a0ddc1; }
+.dailyRewardContent > .action { flex:1 1 126px; width:auto; margin:0; padding:9px; font-size:12px; }
+.colonyApp .dailyLoginPanel .dailyReset { flex-basis:100%; margin:0; font-size:11px; line-height:1.5; color:var(--muted); }
 .rewardClaimed { display:flex; align-items:flex-start; gap:7px; color:#b7dcc5; font-size:12px; line-height:1.6; }
 .rewardClaimed > .gameIcon { flex-shrink:0; margin-top:2px; }
 .rewardsPanel .miniButton:focus-visible,.rewardsPanel .action:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }

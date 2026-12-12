@@ -1,9 +1,8 @@
 .researchPlanner { min-width:0; margin:0 0 18px; padding:15px; border:1px solid rgba(151,185,230,.27); border-radius:16px; background:linear-gradient(145deg,rgba(96,132,187,.1),rgba(17,34,44,.35)); scroll-margin-top:14px; }
-.researchPlannerHeading { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:12px; }
-.researchPlannerHeading > div { min-width:0; }
+.researchPlannerHeading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .researchPlannerHeading h3 { display:flex; align-items:center; gap:7px; margin:0; font-size:15px; line-height:1.4; }
-.researchPlanner .researchPlannerHeading p { margin:6px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
-.researchPlannerControls { display:flex; flex-shrink:0; flex-direction:column; align-items:stretch; gap:6px; }
+.researchPlanChoices { margin:12px 0; }
+.researchPlanner .researchPlanReset { margin-top:10px; }
 .colonyApp .researchPlanReset,.colonyApp .researchPlanToggle { flex-shrink:0; min-height:44px; max-width:105px; font-size:11px; white-space:normal; }
 .researchPlanner button.researchPlanReset,.researchPlanner button.researchPlanToggle { min-height:44px; }
 .researchPlanner .researchPlanSafeHint { display:flex; align-items:flex-start; gap:6px; margin:0 0 12px; color:var(--muted); font-size:11px; line-height:1.5; }
@@ -19,24 +18,25 @@
 .researchPlanGoalVisual { display:flex; align-items:center; justify-content:center; width:34px; height:34px; flex:0 0 34px; }
 .researchPlanGoalVisual > .buildingArt { width:100%; margin:0; }
 .researchPlanGoal > .gameIcon:last-child:not(:first-child) { position:absolute; right:5px; top:5px; }
-.researchPlanGoalLabel { max-width:100%; overflow-wrap:anywhere; }
+.researchPlanGoalLabel { max-width:100%; overflow-wrap:anywhere; color:var(--text); font-weight:600; }
 .researchPlanGoalState { display:flex; align-items:center; gap:4px; font-size:10px; color:#b2ddc8; }
 .researchPlanGoal.isSelected { border-color:#a4c7f0; background:rgba(125,171,231,.12); color:#d3e6ff; box-shadow:inset 0 0 0 1px rgba(151,192,247,.13); }
 .researchPlanGoal:focus-visible { outline:2px solid #a4c7f0; outline-offset:3px; }
 .researchPlanGoal:disabled { opacity:.55; cursor:default; }
-.researchPlanner .researchPlanSelectionHint { font-size:11px; line-height:1.5; color:var(--muted); margin:9px 0 13px; }
 .researchPlanEmpty { display:flex; align-items:flex-start; gap:8px; padding:12px 0 2px; color:#aabfd0; font-size:12px; line-height:1.5; }
 .researchPlanTarget { display:flex; align-items:center; gap:10px; padding-top:12px; margin-top:2px; border-top:1px solid var(--line); }
 .researchPlanTarget > div { flex:1; min-width:0; }
 .researchPlanTarget > .buildingArt { width:70px; flex-shrink:0; }
 .researchPlanEyebrow { display:block; color:#a8c5e6; font-size:11px; line-height:1.5; font-weight:600; }
-.researchPlanTarget h3 { margin:4px 0; font-size:14px; line-height:1.4; }
+.researchPlanTarget h3 { margin:4px 0; font-size:14px; line-height:1.4; overflow-wrap:anywhere; }
 .researchPlanner .researchPlanTarget p { color:#d3e2f3; font-size:12px; line-height:1.5; margin:0; }
-.researchPlanBudget { border:1px solid var(--line); border-radius:11px; padding:10px; margin:12px 0; background:rgba(8,20,29,.24); }
+.researchPlanStepName { display:block; font-size:15px; line-height:1.4; margin:4px 0; overflow-wrap:anywhere; }
+.researchPlanBudget { border:1px solid var(--line); border-radius:11px; padding:0 10px; margin:8px 0; background:rgba(8,20,29,.24); }
+.researchPlanBudget[open] { padding-bottom:10px; }
 .researchPlanBudget > div { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; margin-top:6px; color:var(--text); font-size:12px; line-height:1.6; }
 .researchPlanBudget > summary { min-height:44px; align-content:center; color:#bdcfe2; cursor:pointer; font-size:11px; line-height:1.6; }
 .researchPlanner .researchPlanBudget p { margin:7px 0 0; font-size:11px; color:var(--muted); line-height:1.5; }
-.researchPlanNext { padding:12px; margin:12px 0; border:1px solid rgba(122,181,170,.23); border-radius:12px; background:rgba(103,177,155,.035); }
+.researchPlanNext { min-width:0; padding:12px; margin:12px 0; border:1px solid rgba(122,181,170,.36); border-radius:12px; background:rgba(103,177,155,.06); }
 .researchPlanner .researchPlanNext > p { margin:5px 0 10px; color:#d0e1e7; font-size:12px; line-height:1.55; }
 .researchPlanNextCost { margin:9px 0; font-size:11px; line-height:1.6; }
 .researchPlanNextCost > span { color:var(--muted); }
@@ -48,11 +48,15 @@
 .researchPlanActions { display:flex; flex-direction:column; align-items:stretch; gap:7px; }
 .researchPlanActions .action,.researchPlanComplete .action { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; min-width:0; font-size:12px; line-height:1.5; }
 .colonyApp .researchPlanActions .miniButton { font-size:11px; min-height:44px; white-space:normal; }
-.researchPlanActions .action,.researchPlanComplete .action { min-height:44px; }
+.researchPlanActions .action,.researchPlanComplete .action { min-height:44px; overflow-wrap:anywhere; }
+.researchPlanActions .researchStart { justify-content:center; background:#c2d3ff; }
+.researchPlanComplete .action { margin-top:9px; }
+.researchPlanActions .gameIcon,.researchPlanComplete .action .gameIcon { flex:none; }
+.researchPlanner button:focus-visible { outline:2px solid #a4c7f0; outline-offset:3px; }
 .researchPlanComplete { padding:12px; margin:12px 0; border:1px solid rgba(114,228,173,.25); border-radius:12px; background:rgba(114,228,173,.04); }
 .researchPlanComplete > strong { display:flex; align-items:center; gap:6px; color:#a0dfbd; font-size:13px; }
 .researchPlanner .researchPlanComplete p { font-size:12px; line-height:1.5; margin:7px 0 11px; color:var(--muted); }
-.researchPlanChain { margin-top:14px; }
+.researchPlanChain { margin-top:4px; }
 .researchPlanChain > summary { min-height:44px; align-content:center; color:#bdcfe2; font-size:12px; cursor:pointer; padding:7px 0; }
 .researchPlanChain > h3 { margin:0 0 9px; color:#bdcfe2; font-size:12px; font-weight:600; }
 .researchPlanChain > ol { display:flex; flex-direction:column; list-style:none; gap:7px; padding:0; margin:8px 0 0; }
@@ -60,7 +64,8 @@
 .researchPlanStepNumber { display:flex; align-items:center; justify-content:center; flex-shrink:0; width:22px; height:22px; margin-top:1px; border:1px solid var(--line); border-radius:7px; color:#a6b8ca; font-size:11px; }
 .researchPlanStepContent { flex:1; min-width:0; }
 .researchPlanStepTitle { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
-.researchPlanStepTitle strong { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.researchPlanStepTitle button { display:flex; align-items:center; gap:5px; background:none; border:none; color:var(--text); font:inherit; font-size:12px; font-weight:700; line-height:1.4; min-height:44px; padding:0; min-width:0; max-width:100%; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
+.researchPlanStepTitle button .gameIcon { flex:none; color:#a4c7f0; }
 .researchPlanStepTitle > span { color:var(--muted); font-size:10px; }
 .researchPlanner .researchPlanStep p { font-size:11px; color:var(--muted); line-height:1.5; margin:5px 0 0; }
 .researchPlanStepContent > small { display:block; margin-top:6px; font-size:10px; color:var(--muted); line-height:1.5; }
@@ -72,8 +77,8 @@
 .researchPlanStep.isActive .researchPlanStepTitle > span { color:#c3d6ff; }
 .researchPlanStep.isNext { border-color:rgba(114,228,173,.3); }
 .researchPlanStep.isNext .researchPlanStepTitle > span { color:#a9dfc5; }
-@media(max-width:390px) { .researchPlanner { padding:12px; } .researchPlanGoals { grid-template-columns:repeat(2,minmax(0,1fr)); } .researchPlanTarget > .buildingArt { width:56px; } }
-@media(max-width:340px) { .researchPlannerHeading { flex-wrap:wrap; } .researchPlannerControls { flex-direction:row; flex-wrap:wrap; } .researchPlanReset,.researchPlanToggle { max-width:none; } .researchPlanStep { gap:5px; padding:9px 6px; } .researchPlanStep > .researchPlanStepArt { width:35px; } .researchPlanStepIcon .gameIcon { width:16px; height:16px; } }
+@media(max-width:480px) { .researchPlanner { padding:12px; } .researchPlanGoals { grid-template-columns:repeat(2,minmax(0,1fr)); } .researchPlanTarget > .buildingArt { width:56px; } }
+@media(max-width:340px) { .researchPlannerHeading { flex-wrap:wrap; } .researchPlanReset,.researchPlanToggle { max-width:none; } .researchPlanStep { gap:5px; padding:9px 6px; } .researchPlanStep > .researchPlanStepArt { width:35px; } .researchPlanStepIcon .gameIcon { width:16px; height:16px; } }
 @media(prefers-reduced-motion:reduce) { .researchPlanner { scroll-behavior:auto; } }
 .researchPlanScienceSupply { display:grid; gap:8px; min-width:0; margin:12px 0; padding:11px; border:1px solid var(--line); border-radius:11px; background:rgba(135,203,183,.045); }
 .researchPlanScienceSupply>strong { display:flex; align-items:center; gap:6px; font-size:12px; }.researchPlanScienceSupply>span,.researchPlanScienceSupply small { color:var(--muted); font-size:11px; line-height:1.5; overflow-wrap:anywhere; }

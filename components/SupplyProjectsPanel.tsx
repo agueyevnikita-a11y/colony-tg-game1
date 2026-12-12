@@ -136,46 +136,45 @@ export function SupplyProjectsPanel(props: Props) {
   }
 
   return <section className="card supplyProjects" data-supply-projects aria-labelledby={`${id}-title`}>
-    <div className="cardTitleRow"><div><h2 id={`${id}-title`}><GameIcon name="contracts" size={22} />Проекты снабжения</h2><p>Выбери цель для колонии и доставляй ресурсы частями. Каждый этап даёт награду на развитие.</p></div><span className="supplyNoDeadline"><GameIcon name="check" size={14} />Без срока</span></div>
+    <div className="cardTitleRow"><div><h2 id={`${id}-title`}><GameIcon name="contracts" size={22} />Проекты снабжения</h2></div><span className="supplyNoDeadline"><GameIcon name="check" size={14} />Без срока</span></div>
     {!props.state?.available ? <div className="supplyNotice" role="status"><p>Проекты появятся после обновления сервера. Существующие запасы сохраняются.</p><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить проекты</button></div> : <>
-      <MechanicGuide steps={[
-        'Выбор цели бесплатный. Можно переключаться между проектами: поставки каждого сохраняются.',
-        'Выбери ресурс и размер партии. Кнопка «Доставить» спишет только показанное количество; необязательно закрывать этап сразу.',
-        'Когда все ресурсы этапа доставлены, забери его награду отдельной кнопкой. Так откроется следующий этап. Срока сгорания нет.',
-      ]} />
-      {!props.state.unlocked && <div className="supplyNotice" data-supply-lock><GameIcon name="lock" size={20} /><div><strong>{props.state.lockReason === 'hq' ? `Нужен центр колонии ур. ${props.state.requiredHq}` : props.state.logistics ? `Логистический центр ${props.state.logistics.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Нужен логистический центр'}</strong><p>Работающий логистический центр принимает поставки. Уже доставленное сохраняется, готовые награды можно забрать.</p>{props.state.logistics?.completesAt && <small>Готовность: {new Date(props.state.logistics.completesAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
+      {!props.state.unlocked && <div className="supplyNotice" data-supply-lock><GameIcon name="lock" size={20} /><div><strong>{props.state.lockReason === 'hq' ? `Нужен центр колонии ур. ${props.state.requiredHq}` : props.state.logistics ? `Логистический центр ${props.state.logistics.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Нужен логистический центр'}</strong><p>Прогресс сохранён. Готовые награды можно забрать.</p>{props.state.logistics?.completesAt && <small>Готовность: {new Date(props.state.logistics.completesAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
         {props.state.lockReason === 'hq' ? props.onUpgradeHq && <button type="button" className="miniButton" disabled={locked} onClick={props.onUpgradeHq}>К центру колонии</button> : !props.state.logistics ? <button type="button" className="miniButton" disabled={locked} onClick={props.onBuildLogistics}>Построить логистический центр</button> : <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить готовность</button>}</div></div>}
       <details className="supplyPicker" ref={picker}><summary><GameIcon name="target" size={18} /><span>Выбрать цель<span>{props.state.projects.filter(item => item.completed).length}/{props.state.projects.length} проектов завершено</span></span></summary><div className="supplyProjectChoices">{props.state.projects.map(item => <button type="button" className={`supplyProjectChoice${item.id === project?.id ? ' isSelected' : ''}`} aria-pressed={item.id === project?.id} disabled={locked} key={item.id} onClick={() => { props.onSelectProject(item.id); if (picker.current) picker.current.open = false; }}><GameIcon name={item.icon} size={29} /><span><strong>{item.name}</strong><small>{item.completed ? 'Все этапы завершены' : `${item.stageIndex + 1}/${item.stages.length} · ${item.started ? 'Поставки начаты' : 'Можно начать'}`}</small><small>{item.description}</small></span></button>)}</div><p>Цель можно менять. Поставки каждого проекта сохраняются; выбор ничего не списывает.</p></details>
       {project && <>
-        <div className="supplyProjectHeading"><GameIcon name={project.icon} size={36} /><div><h3>{project.name}</h3><p>{project.description}</p></div></div>
-        {project.completed ? <div className="supplyCompleted" role="status"><GameIcon name="trophy" size={26} /><div><strong>Проект завершён</strong><p>Все награды получены. Памятный титул доступен в коллекции оформления. Включи его там отдельной кнопкой.</p>{project.completedAt && <small>{new Date(project.completedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</small>}{props.onOpenCollection && project.stages.some(item => item.reward.cosmeticIds.length > 0) && <button type="button" className="miniButton supplyCollectionLink" disabled={locked} onClick={props.onOpenCollection}><GameIcon name="palette" size={15} />Моё оформление<GameIcon name="arrow" size={14} /></button>}</div></div> : stage && <>
+        <div className="supplyProjectHeading"><GameIcon name={project.icon} size={36} /><div><h3>{project.name}</h3></div></div>
+        {project.completed ? <div className="supplyCompleted" role="status"><GameIcon name="trophy" size={26} /><div><strong>Проект завершён</strong><p>Новый титул доступен в разделе «Моё оформление».</p>{project.completedAt && <small>{new Date(project.completedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</small>}{props.onOpenCollection && project.stages.some(item => item.reward.cosmeticIds.length > 0) && <button type="button" className="miniButton supplyCollectionLink" disabled={locked} onClick={props.onOpenCollection}><GameIcon name="palette" size={15} />Моё оформление<GameIcon name="arrow" size={14} /></button>}</div></div> : stage && <>
           <div className="supplyStageHeading"><span>Этап {project.stageIndex + 1}/{project.stages.length}</span><h4>{stage.name}</h4></div>
           <div className="supplyProgressList">{RESOURCE_ORDER.map(key => {
             const total = Number(stage.requirements[key]), supplied = Number(project.delivered[key]);
             return total > 0 ? <div className="supplyResourceProgress" key={key}><div><GameAmount resource={key}>{n(supplied)} / {n(total)}</GameAmount><span>{supplied >= total ? 'Доставлено' : `Осталось ${n(project.remaining[key])}`}</span></div><div className="supplyProgressBar" role="progressbar" aria-label={`${RESOURCE_LABELS[key]}: доставлено`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(total, supplied)}><i style={{ width: `${Math.min(100, supplied / total * 100)}%` }} /></div></div> : null;
           })}</div>
           <div className="supplyStageReward"><span>Награда этого этапа</span>{rewardAmounts(stage.reward)}</div>
-          {stageScience > 0 && <div className="supplyResearchBridge" data-supply-research-bridge>
-            <strong><GameIcon name="research" size={17} />Наука для развития колонии</strong>
-            {props.researchGoal && researchScience ? <>
-              <p>Следующая технология плана — «{props.researchGoal.name}».</p>
-              <div><span>Сейчас не хватает <GameAmount resource="science">{n(researchScience.currentGap)}</GameAmount></span><span>После получения награды останется <GameAmount resource="science">{n(researchScience.afterGap)}</GameAmount></span></div>
-              <p>{researchScience.currentGap === 0 ? 'Науки для этой технологии уже хватает. Остальные ресурсы и требования проверь в её карточке.'
-                : researchScience.afterGap === 0 ? 'После получения награды нехватка науки покроется. Остальные ресурсы и требования технологии проверяются отдельно.'
-                  : 'Наука за этот этап уменьшит нехватку для технологии. Оставшуюся часть можно накопить в исследовательском центре.'}</p>
-            </> : <p>Наука за этап пополнит общий запас колонии. Её можно потратить на технологии: новые рецепты, добычу и вместимость склада.</p>}
-            <small>{project.ready ? 'Награда готова: забери её отдельной кнопкой ниже.' : 'Сначала доставь все ресурсы этапа, затем забери награду.'} До получения награда не входит в текущий запас науки.</small>
-            {props.onResearch && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch?.(props.researchGoal?.key)}>{props.researchGoal ? `К технологии «${props.researchGoal.name}»` : 'Выбрать технологию'}<GameIcon name="arrow" size={14} /></button>}
-            <small>Просмотр исследований бесплатный. Запуск технологии оплачивается отдельно.</small>
-          </div>}
+          {stageScience > 0 && <details className="gameDetails" key={`${project.id}:${project.stageIndex}`}>
+            <summary>Как награда поможет исследованиям</summary>
+            <div className="supplyResearchBridge" data-supply-research-bridge>
+              {props.researchGoal && researchScience ? <>
+                <p>Следующая технология в плане «{props.researchGoal.name}»</p>
+                {researchScience.currentGap > 0 ? <div>
+                  <span>Не хватает <GameAmount resource="science">{n(researchScience.currentGap)}</GameAmount></span>
+                  {researchScience.afterGap > 0
+                    ? <span>После награды останется накопить <GameAmount resource="science">{n(researchScience.afterGap)}</GameAmount></span>
+                    : <span>После награды науки хватит.</span>}
+                </div> : <p>Науки уже хватает.</p>}
+              </> : <p>Потрать науку на новые рецепты, улучшение добычи или расширение склада.</p>}
+              <small>Наука поступит, когда заберёшь награду за этап.</small>
+              {props.onResearch && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch?.(props.researchGoal?.key)}>{props.researchGoal ? 'К технологии' : 'Выбрать технологию'}<GameIcon name="arrow" size={14} /></button>}
+              <small>Запуск исследования оплачивается отдельно.</small>
+            </div>
+          </details>}
           {!project.ready && requiredParts > 0 && <div className="supplyPartsPlan" data-supply-parts-plan>
             <strong><GameIcon name="foundry" size={17} />Детали для этого этапа</strong>
             <div><span>Ещё доставить <GameAmount resource="parts">{n(requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{n(stockParts)}</GameAmount></span>{queuedParts > 0 && <span>В оплаченных очередях <GameAmount resource="parts">{n(queuedParts)}</GameAmount></span>}</div>
-            <p>{stockParts >= requiredParts ? 'Деталей на складе хватит. Выбери их в форме и доставь отдельной кнопкой.'
+            <p>{stockParts >= requiredParts ? 'Деталей на складе хватает.'
               : missingParts > 0 ? <>Ещё произвести: <GameAmount resource="parts">{n(missingParts)}</GameAmount>. {stockParts > 0 ? 'Часть со склада можно доставить уже сейчас.' : 'Сейчас на складе нет деталей для отправки.'}</>
-                : 'После выдачи оплаченных очередей деталей хватит. До выдачи их нельзя отправить в поставку.'}</p>
+                : 'Дождись выдачи деталей из очереди.'}</p>
             {stockParts < requiredParts && <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>{missingParts > 0 ? 'Рассчитать недостающие детали' : 'Проверить очереди цехов'}<GameIcon name="arrow" size={14} /></button>}
-            <small>Расчёт относится ко всему остатку этапа, а не к партии в форме. Просмотр производства бесплатный; запуск оплачивается отдельно.</small>
+            <small>Расчёт на весь этап. Плавка оплачивается отдельно.</small>
           </div>}
           {project.ready ? <div className="supplyClaim"><p><GameIcon name="check" size={16} />Все ресурсы доставлены. {project.stageIndex + 1 < project.stages.length ? 'Забери награду, чтобы открыть следующий этап.' : 'Забери последнюю награду, чтобы завершить проект.'}</p><button type="button" className="action" disabled={locked} onClick={() => { void act('claim'); }}>{pending === 'claim' ? 'Получаем…' : 'Забрать награду этапа'}</button>{props.busy && !pending && <p className="supplyHint" role="status">Дождись завершения текущего действия колонии.</p>}</div> : <form className="supplyShipment" onSubmit={event => { event.preventDefault(); void act('deliver'); }}>
             <fieldset disabled={locked}><legend>Что доставить</legend><div className="supplyResourceChoices">{RESOURCE_ORDER.map(key => <label key={key} className={key === resource ? 'isSelected' : ''}><input type="radio" name={`${id}-resource`} value={key} checked={key === resource} onChange={() => setResource(key)} /><GameIcon name={key} size={23} /><span>{RESOURCE_LABELS[key]}</span>{Number(project.remaining[key]) <= 0 && <GameIcon name="check" size={13} />}</label>)}</div></fieldset>
@@ -188,13 +187,17 @@ export function SupplyProjectsPanel(props: Props) {
             {!props.state.unlocked && <p className="supplyActionLock"><GameIcon name="lock" size={15} />{supplyLockReason} Уже доставленное сохранено.</p>}
             {props.busy && !pending && <p className="supplyHint" role="status">Дождись завершения текущего действия колонии.</p>}
             <button type="submit" className="action" disabled={locked || !props.state.unlocked || !!deliveryIssue || shortage > 0 || accepted <= 0}>{pending === 'deliver' ? 'Доставляем…' : <>Доставить <GameAmount resource={resource}>{n(accepted)}</GameAmount></>}</button>
-            <p className="supplyHint">Списывается только показанное количество. Неполная поставка тоже сохраняется.</p>
+            <p className="supplyHint">Можно доставлять частями.</p>
           </form>}
         </>}
         {feedback?.projectKey === project.id && <div className={`supplyFeedback${feedback.error ? ' isError' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.text}{feedback.error && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить колонию</button>}{!feedback.error && feedback.scienceClaimed && props.onResearch && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch?.(props.researchGoal?.key)}>К исследованиям<GameIcon name="arrow" size={14} /></button>}</div>}
-        <details className="supplyStagePlan"><summary>Все этапы и награды проекта</summary><ol>{project.stages.map((item, index) => <li className={index < project.stageIndex ? 'isCompleted' : index === project.stageIndex ? 'isCurrent' : ''} key={index}><div><strong>{index + 1}. {item.name}</strong><small>{index < project.stageIndex ? 'Награда получена' : index === project.stageIndex ? 'Текущий этап' : 'Следующий этап'}</small></div><span className="supplyAmounts">{RESOURCE_ORDER.filter(key => item.requirements[key] > 0).map(key => <GameAmount resource={key} key={key}>{n(item.requirements[key])}</GameAmount>)}</span><div className="supplyPlanReward"><span>Награда</span>{rewardAmounts(item.reward)}</div></li>)}</ol></details>
+        <details className="supplyStagePlan" key={project.id}><summary>Этапы и награды проекта</summary><p>{project.description}</p><ol>{project.stages.map((item, index) => <li className={index < project.stageIndex ? 'isCompleted' : index === project.stageIndex ? 'isCurrent' : ''} key={index}><div><strong>{index + 1}. {item.name}</strong><small>{index < project.stageIndex ? 'Награда получена' : index === project.stageIndex ? 'Текущий этап' : 'Следующий этап'}</small></div><span className="supplyAmounts">{RESOURCE_ORDER.filter(key => item.requirements[key] > 0).map(key => <GameAmount resource={key} key={key}>{n(item.requirements[key])}</GameAmount>)}</span><div className="supplyPlanReward"><span>Награда</span>{rewardAmounts(item.reward)}</div></li>)}</ol></details>
       </>}
-      <p className="supplyFooter"><GameIcon name="clock" size={14} />Срока сгорания нет. Готовые запасы и покупки на рынке тоже подходят для поставок.</p>
+      <MechanicGuide title="Правила поставок" steps={[
+        'Выбор цели бесплатный. При смене проекта все поставки сохраняются.',
+        'Подойдут свои запасы и покупки с рынка. Можно доставлять частями.',
+        'Когда доставишь все ресурсы этапа, забери награду. Следующий этап откроется сразу.',
+      ]} />
     </>}
   </section>;
 }

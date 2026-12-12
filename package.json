@@ -1,6 +1,6 @@
 {
   "name": "colony-tg-mvp",
-  "version": "1.14.27-beta.1",
+  "version": "1.14.28-beta.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "local:stop": "node scripts/local-dev.mjs stop",
     "local:status": "node scripts/local-dev.mjs status",
     "local:test": "node scripts/local-dev.mjs test",
+    "demo:build": "node scripts/demo/build-play.cjs",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",

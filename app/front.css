@@ -1,12 +1,33 @@
 .colonyApp { --panel:#14212a; --panel2:#192b35; --line:rgba(159,195,205,.14); --muted:#a4b7c2; --accent:#85ddbf; }
 body:has(.colonyApp) { background:radial-gradient(ellipse at 50% 0,rgba(43,81,96,.2),transparent 700px),#0b131b; }
-.colonyApp .header { align-items:center; margin:3px 0 16px; }
+.colonyApp .header { align-items:center; margin:0 0 10px; }
 .colonyApp .brandGroup { display:flex; align-items:center; gap:10px; min-width:0; }
 .brandMark { width:48px; flex-shrink:0; }
 .colonyApp .brand { font-size:19px; letter-spacing:0; overflow-wrap:anywhere; }
 .colonyApp h1.brand { margin:0; font-weight:850; }
 .sectionHeader .brandMark { display:flex; align-items:center; justify-content:center; width:40px; height:40px; border:1px solid var(--line); border-radius:13px; color:#9bdcc8; background:var(--panel); }
-.sectionHeader .brandKicker { font-size:9px; }
+.brandGroup > div:last-child { min-width:0; }
+.headerHelp {
+  display:grid; place-items:center; flex:0 0 44px; height:44px;
+  border:1px solid var(--line); border-radius:14px; cursor:pointer;
+  background:var(--panel); color:var(--accent);
+}
+.headerHelp:focus-visible, .gameDetails > summary:focus-visible, .siteCatalogActions button:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.gameDetails { min-width:0; overflow-wrap:anywhere; }
+.gameDetails > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:9px;
+  list-style:none; cursor:pointer; padding:6px 3px; min-height:44px;
+  color:#a5e0d1; font-size:12px; line-height:1.4; font-weight:650;
+}
+.gameDetails > summary::-webkit-details-marker { display:none; }
+.gameDetails > summary::after {
+  content:""; flex:0 0 7px; height:7px; margin:0 4px 3px 0;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+.gameDetails[open] > summary::after { transform:rotate(225deg); margin-block:3px 0; }
+.gameDetails > p { margin:0 0 8px; color:var(--muted); font-size:12px; line-height:1.5; }
 .sectionResources { display:flex; flex-wrap:wrap; align-items:center; gap:9px 13px; margin:0 0 14px; padding:10px 12px; border:1px solid var(--line); border-radius:13px; background:rgba(23,40,49,.55); font-size:12px; }
 .sectionResources > span:first-child { color:var(--muted); font-size:11px; }
 .colonyApp .compactBeta { display:block; padding:9px 12px; margin:0 0 12px; background:rgba(159,182,175,.035); border-color:var(--line); }
@@ -15,7 +36,6 @@ body:has(.colonyApp) { background:radial-gradient(ellipse at 50% 0,rgba(43,81,96
 .compactBeta[open] summary::after { content:'Свернуть'; }
 .compactBeta > span { display:block; margin-top:8px; font-size:11px; }
 .colonyApp .profileCityStats { margin:10px 0 16px; }
-.brandKicker { display:block; font-size:9px; color:#87cbbd; letter-spacing:.18em; margin-bottom:4px; }
 .colonyApp .level { font-size:11px; margin-top:4px; }
 .resourceTile:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .colonyApp .card { background:linear-gradient(145deg,#152630,#111d26); border-color:var(--line); box-shadow:0 8px 24px rgba(0,0,0,.12); }
@@ -33,10 +53,36 @@ body:has(.colonyApp) { background:radial-gradient(ellipse at 50% 0,rgba(43,81,96
 .resourceDelta.isPositive { color:#9ce7c9; }
 .colonyApp .action { min-height:44px; transition:transform .12s ease,background-color .16s ease; }
 .colonyApp .action:active:not(:disabled) { transform:scale(.985); }
-.colonyApp .miniButton { min-height:36px; }
+.colonyApp .miniButton { min-height:44px; }
+.colonyApp :is(button,summary,select,input):focus-visible { outline:2px solid #9deccd; outline-offset:2px; }
+.colonyApp :is(.welcomeForm,.tutorialStep,.colonyNextStep,.placementActions,.siteCatalogActions,.inspectorActions) .action:not(.secondary):not(:disabled) {
+  background:linear-gradient(130deg,#a4ebca,#83d9bb);
+  box-shadow:inset 0 1px 0 #eafff73d,0 3px 12px #041e1b31; color:#0a2b26;
+}
 .colonyApp .tabs { background:rgba(15,28,36,.96); border-color:rgba(159,195,205,.18); box-shadow:0 -7px 32px rgba(0,0,0,.18); }
 .colonyApp .tab { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:48px; padding:7px 3px; }
-.colonyApp .tab span { margin:0; font-size:10px; }
+.colonyApp .tabs { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.colonyApp .tab { min-width:0; }
+.colonyApp .tab span { margin:0; font-size:clamp(9px,2.7vw,12px); letter-spacing:-.02em; }
+.colonyApp .tab .navigationIcon { display:inline-flex; }
+.colonyApp .tab .navigationBadge {
+  position:absolute; top:-3px; right:-8px; padding:2px 4px; min-width:17px;
+  font-size:10px; font-weight:800; line-height:1.15; border-radius:12px;
+  background:#ffe0a2; color:#3e280d; box-shadow:0 0 0 2px #122029;
+}
+.colonyApp[data-tutorial-reward] { padding-bottom:calc(154px + var(--app-safe-bottom)); }
+.colonyApp[data-tutorial-reward] :is(button,input,select) { scroll-margin-bottom:calc(152px + var(--app-safe-bottom)); }
+.tutorialReturn {
+  grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  min-height:44px; padding:8px 12px; margin-bottom:5px; cursor:pointer; gap:4px;
+  color:#142f27; background:linear-gradient(105deg,#ffdfa5,#b1ecc9); border:0; border-radius:12px; font-size:13px;
+}
+.tutorialReturn > * { display:inline-flex; gap:6px; align-items:center; }
+@media(max-width:360px) {
+  .tutorialReturn { font-size:12px; padding:7px; }
+  .colonyApp .tabs { padding:5px 2px; }
+  .colonyApp .tab { padding-inline:1px; }
+}
 .colonyApp .tab.active { color:#a1e6d2; background:rgba(133,221,191,.09); }
 .colonyApp .tab:focus-visible { outline:2px solid var(--accent); outline-offset:0; border-radius:10px; }
 .colonyApp .catalog { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); overflow:visible; gap:9px; }
@@ -50,35 +96,24 @@ body:has(.colonyApp) { background:radial-gradient(ellipse at 50% 0,rgba(43,81,96
 .resourceCostInline { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px 10px; line-height:1.7; }
 .colonyApp .inspectorEmoji { width:72px; height:72px; flex-shrink:0; padding:0; background:rgba(136,191,197,.04); border:1px solid var(--line); border-radius:15px; }
 .buildingPurpose { padding:10px 12px; border-left:2px solid var(--accent); border-radius:0 10px 10px 0; background:rgba(133,221,191,.04); }
-.cityMapActions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
-.cityComfortSummary { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; min-height:44px; margin:0 0 12px; padding:9px 11px; border:1px solid rgba(133,221,191,.2); border-radius:12px; background:rgba(133,221,191,.04); color:var(--muted); font-size:11px; cursor:pointer; }
-.cityComfortSummary > span { display:flex; align-items:center; gap:6px; }
-.cityComfortSummary strong { color:#a9e9ca; }
-.cityComfortSummary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .featureUnlock { text-align:center; padding:22px 16px; }
 .featureUnlockIcon { display:flex; align-items:center; justify-content:center; gap:8px; color:#a8bdcd; margin-bottom:14px; }
 .featureUnlock .action { display:flex; align-items:center; justify-content:center; gap:7px; margin-top:15px; }
-.placementPreview > .decorArt { width:58px; height:58px; flex-shrink:0; }
-.cityMapActions .action { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; padding-inline:8px; }
+.siteCatalogActions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:10px; padding:14px; }
+.siteCatalogActions .action { display:flex; align-items:center; justify-content:center; gap:8px; }
+.mapModeBar .miniButton { min-height:44px; }
+.inspectorActions,.buildNudge { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.inspectorActions .action { display:flex; flex:1 1 125px; align-items:center; justify-content:center; gap:6px; padding:10px 6px; font-size:13px; }
+.buildNudge { margin:10px 0; color:#ffda99; font-size:12px; line-height:1.4; }
+.buildNudge:empty { display:none; }
+.buildNudge .miniButton { flex:1 1 auto; }
+.mapFeedback:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:7px; margin-top:10px; scroll-margin-bottom:112px; }
+.mapFeedback .notice { width:100%; margin:0; }
+.colonyApp .mapFeedback p { margin:0; font-size:12px; color:#ffd797; }
 .inspectorShortcut { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:12px; }
 .inspectorUpgradeTime { display:flex; align-items:center; gap:5px; margin-top:6px; color:var(--muted); font-size:11px; }
-.inspectorUnlocks { margin:0 0 12px; color:var(--muted); font-size:12px; }
-.inspectorUnlocks > summary { min-height:44px; padding:12px 0; cursor:pointer; }
-.inspectorUnlocks > p { margin:0 0 8px; }
 .buildingInspector .upgradeBox .resourceCostInline { display:flex; margin:0; font-size:12px; color:var(--text); }
 .buildingInspector .upgradeBox .gameAmount { display:inline-flex; margin:0; font-size:inherit; color:inherit; }
-.placementPreview { display:flex; align-items:center; gap:10px; margin:0 0 12px; padding:10px; border:1px solid rgba(133,221,191,.3); border-radius:14px; background:rgba(133,221,191,.055); }
-.placementPreview > .buildingArt { width:58px; flex-shrink:0; }
-.placementPreview strong { display:block; margin-bottom:5px; font-size:13px; }
-.placementPreview small { display:block; margin-top:5px; font-size:11px; color:var(--muted); line-height:1.5; }
-.placementPreview .resourceCostInline { font-size:12px; }
-.constructionStatus { border:1px solid rgba(240,199,126,.25); border-radius:13px; background:rgba(240,199,126,.04); padding:11px; margin:10px 0; }
-.constructionStatus > div:first-child { display:flex; align-items:center; gap:8px; color:#e2c898; font-size:12px; }
-.constructionStatus > div:first-child span { margin-left:auto; font-size:11px; }
-.constructionProgress { height:5px; border-radius:5px; background:#0d171e; margin-top:11px; overflow:hidden; }
-.constructionProgress i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#a2b986,#edc585); transition:width 1s linear; }
-.colonyApp .constructionStatus p { font-size:11px; margin:9px 0 0; }
-.constructionStatus .miniButton { margin-top:9px; }
 .colonyApp .actionFeedback[role=status] { animation:feedbackArrive .25s ease-out both; }
 .sectionHint { font-size:11px!important; color:var(--muted); }
 .colonyApp .launchArtwork { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:15px; margin-bottom:16px; }
@@ -86,4 +121,25 @@ body:has(.colonyApp) { background:radial-gradient(ellipse at 50% 0,rgba(43,81,96
 @keyframes feedbackArrive { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 @media(min-width:640px) { .colonyApp .catalog { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:360px) { .brandMark { width:38px; } .colonyApp .brand { font-size:17px; } .colonyApp .resourceTile { padding:9px 6px; } .colonyApp .resourceLabel { font-size:10px; gap:3px; } .colonyApp .catalog { grid-template-columns:1fr; } }
-@media(prefers-reduced-motion:reduce) { .resourceDelta,.colonyApp .actionFeedback[role=status] { animation:none; } .colonyApp .action,.constructionProgress i { transition:none; } }
+@media(prefers-reduced-motion:reduce) { .resourceDelta,.colonyApp .actionFeedback[role=status] { animation:none; } .colonyApp .action { transition:none; } }
+
+/* The invitation form and support codes serve different purposes. */
+.colonyApp.accessGate { grid-template-columns:minmax(0,1fr); }
+.colonyApp .accessCard { min-width:0; overflow-wrap:anywhere; }
+.colonyApp .launchCard .launchArtwork { margin-bottom:0; }
+.entryNotice {
+  padding:12px 14px; border-left:3px solid var(--accent); border-radius:4px 12px 12px 4px;
+  color:#dcf7ed; background:#85ddbf0f; line-height:1.55; font-size:14px;
+}
+.inviteEntry, .inviteEntry form { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.inviteEntry { margin-top:12px; }
+.inviteEntry > h1 { display:flex; margin:0; gap:9px; align-items:center; }
+.inviteEntry > p { font-size:14px; margin:0 0 6px; }
+.inviteEntry label { font-size:13px; font-weight:650; }
+.inviteEntry .gateInput { min-width:0; min-height:48px; margin:0; font-size:16px; }
+.inviteEntry .gateInput::placeholder { text-transform:none; letter-spacing:normal; color:var(--muted); }
+.inviteEntry .action[type="submit"]:enabled { background:var(--accent); color:#0a2b26; }
+.inviteEntry .action.secondary { font-size:13px; font-weight:600; }
+.inviteEntry .notice { margin:0; }
+.accessSupport { margin-top:6px; border-top:1px solid var(--line); }
+.accessSupport small { color:var(--muted); display:block; font-size:11px; margin-top:10px; }

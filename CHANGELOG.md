@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.28-beta.1 — First colony, production and research
+- Follow construction and resource shortages from the map, confirm placement before spending and keep the selected research or supply goal when moving to the workshop.
+- Count paid foundry jobs and remaining storage across workshops. Prevent a new charge if even one cycle exceeds effective capacity. Batch suggestions still require a separate launch.
+- Refresh the live session at the next completion. Show research results and remove stale construction receipts after server confirmation.
+- Clarify invitation entry and retry loading the colony without redeeming a code twice. The standalone training demo uses a separate build and has no access to the live game.
+- No changes to the database schema, game rewards, payments or production access settings in this gameplay release.
+
 ## 1.14.26-beta.1 — Show Real Workshop Queues on the City Map
 - Foundry cells show idle, running, queued, ready, storage-blocked, construction and uncertain states from saved paid jobs. Shared storage is checked across all workshops in server order; unknown job snapshots never pretend to be empty queues. Running progress and furnace activity follow actual saved cycles, including paid work during upgrades, and timer completion never grants output or frees a queue slot locally.
 - Tapping an owned foundry opens and focuses that exact workshop's queue, including paid queues during upgrades. The full cell is the target, with no nested or tiny independent controls. Existing building inspection remains available through production's map action; placement, movement, public and compact maps retain their existing controls.

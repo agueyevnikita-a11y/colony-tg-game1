@@ -198,17 +198,15 @@ export function ColonyEventCard(props: Props) {
     <div className="colonyEventResultHeading"><GameIcon name="check" size={20} /><div><span className="colonyEventEyebrow">Событие завершено</span><h2 id={`${id}-title`}>{result.choiceTitle}</h2></div></div>
     <p className="colonyEventResultText" role="status">{result.resultText}</p>
     <Exchange cost={result.cost} reward={result.reward} past />
-    <div className="colonyEventBenefit">{colonyEventResourceGuidance(result.reward).map(guidance => <p key={guidance.resource}>{guidance.purpose}</p>)}</div>
     <div className="colonyEventActions">{colonyEventResourceActions(result.reward).map(action => <button key={action.destination} type="button" className="miniButton" onClick={() => navigate(action.destination)}><GameIcon name={action.icon} size={14} />{action.label}</button>)}</div>
-    <details className="colonyEventResultDetails"><summary>Какое событие решено<GameIcon name="arrow" size={13} /></summary><p>{result.title}. Это разовая награда; обычная выработка зданий не изменилась.</p></details>
+    <details className="colonyEventResultDetails"><summary>О событии и награде<GameIcon name="arrow" size={13} /></summary><div className="colonyEventBenefit">{colonyEventResourceGuidance(result.reward).map(guidance => <p key={guidance.resource}>{guidance.purpose}</p>)}</div><p>{result.title}. Выработка зданий осталась прежней.</p></details>
   </div> : null;
 
   if (!props.eventState?.enabled || !props.eventState.unlocked) {
     const disabled = !props.eventState?.enabled;
     return <section className="card colonyEventCard colonyEventEmpty" data-colony-event="" data-colony-event-status={disabled ? 'disabled' : 'locked'} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}><GameIcon name="events" />События колонии</h2>
-      <p>{disabled ? 'События пока недоступны. Остальные возможности колонии продолжают работать.' : 'Заверши первые шаги и улучши центр колонии до уровня 2. Затем здесь появятся ситуации с тремя решениями и разовыми наградами.'}</p>
-      <p className="colonyEventSafety">За отсутствие в игре нет потерь. Решение всегда принимаешь ты.</p>
+      <p>{disabled ? 'События пока недоступны.' : 'Заверши обучение и улучши базу до уровня 2, чтобы открыть события.'}</p>
       <div className="colonyEventActions">{!disabled && <button type="button" className="miniButton" onClick={() => props.onNavigate ? navigate('city') : props.onShowBuilding('hq')}>К первым шагам</button>}<button type="button" className="miniButton" disabled={locked} onClick={() => void verifyRefresh()}>{visibleChecking ? 'Обновляем…' : 'Проверить события'}</button></div>
     </section>;
   }
@@ -216,7 +214,7 @@ export function ColonyEventCard(props: Props) {
   if (!active || receipt) return <section className="card colonyEventCard colonyEventCooldown" aria-labelledby={`${id}-title`} data-colony-event="" data-colony-event-status={nextTimeValid ? 'cooldown' : result || uncertain ? 'cooldown-unknown' : 'empty'} aria-busy={!!visiblePending || visibleChecking}>
     {resultView ?? <h2 id={`${id}-title`}><GameIcon name="events" />{uncertain ? 'Проверка решения' : 'В колонии спокойно'}</h2>}
     {feedbackView}
-    {!result && !uncertain && <p>Ситуации появляются у действующих шахт, электростанций, цехов и научных центров. Можно развивать колонию дальше и проверить события позже.</p>}
+    {!result && !uncertain && <p>События появляются в работающих шахтах, на электростанциях, в цехах и научных центрах.</p>}
     <div className="colonyEventNext"><GameIcon name="clock" size={15} /><span>{nextTimeValid ? canCheckNext ? 'Проверь, появилось ли новое событие.' : `Новое событие — не раньше ${availableAt(nextAt!, now)}.` : result ? 'Время следующего события пока не подтверждено. Обнови колонию.' : 'События не требуют постоянного присутствия и не останавливают производство.'}</span>{(!nextTimeValid || canCheckNext) && <button type="button" className="miniButton" disabled={locked} onClick={() => void verifyRefresh()}>{visibleChecking ? 'Обновляем…' : 'Проверить события'}</button>}</div>
     {!result && !uncertain && <div className="colonyEventActions"><button type="button" className="miniButton" onClick={() => props.onNavigate ? navigate('build') : props.onShowBuilding('mine')}>К постройкам</button></div>}
   </section>;
@@ -228,10 +226,10 @@ export function ColonyEventCard(props: Props) {
   const researchName = RESEARCH_TREE.find(item => item.key === requiredResearch)?.name ?? 'нужную технологию';
 
   return <section className="card colonyEventCard" aria-labelledby={`${id}-title`} data-colony-event={active.id} data-colony-event-key={active.key} aria-busy={!!visiblePending || visibleChecking}>
-    <div className="colonyEventHeading"><div><span className="colonyEventEyebrow">Событие колонии · разовая выгода</span><h2 id={`${id}-title`}>{active.title}</h2></div><BuildingArt type={active.buildingType} /></div>
+    <div className="colonyEventHeading"><div><span className="colonyEventEyebrow">Разовая награда</span><h2 id={`${id}-title`}>{active.title}</h2></div><BuildingArt type={active.buildingType} /></div>
     <p className="colonyEventDescription">{active.description}</p>
-    <div className="colonyEventContext"><span>Событие дождётся. Производство работает без потерь.</span><button type="button" className="miniButton" onClick={() => props.onShowBuilding(active.buildingType)}><GameIcon name="map" size={13} />На карте</button></div>
-    <p className="colonyEventChoiceHint">Сравни решения и открой подробности. Просмотр бесплатный.</p>
+    <div className="colonyEventContext"><span>Без срока и потерь при ожидании</span><button type="button" className="miniButton" onClick={() => props.onShowBuilding(active.buildingType)}><GameIcon name="map" size={13} />На карте</button></div>
+    <p className="colonyEventChoiceHint">Выбери одно решение. Просмотр бесплатный.</p>
     <div className="colonyEventChoices" role="group" aria-label="Сравнение решений события">{active.choices.map(choice => {
       const ready = evaluateColonyChoice(choice, props.resources, props.capacities, props.completedResearch).canResolve;
       return <button type="button" className={`colonyEventPreview${selected?.id === choice.id ? ' isSelected' : ''}`} key={choice.id} data-event-preview={choice.id} aria-pressed={selected?.id === choice.id} aria-controls={`${id}-choice-detail`} aria-describedby={`${id}-${choice.id}-exchange`} aria-label={`Посмотреть решение: ${choice.title}`} onClick={() => preview(choice.id)}>
@@ -242,7 +240,6 @@ export function ColonyEventCard(props: Props) {
     <div id={`${id}-choice-detail`} className="colonyEventDetail" ref={detailRef} tabIndex={-1} data-event-detail={selected?.id ?? ''}>
       {selected && evaluation ? <article className="colonyEventChoice" data-event-choice={selected.id} aria-labelledby={`${id}-selected-title`}>
         <h3 id={`${id}-selected-title`}>{selected.title}</h3><p>{selected.description}</p>
-        <div className="colonyEventBenefit">{colonyEventResourceGuidance(selected.reward).map(guidance => <p key={guidance.resource}>{guidance.purpose}</p>)}</div>
         {requiredResearch && <div className="colonyEventRequirement"><span>Нужно исследование «{researchName}».</span><button type="button" className="miniButton" onClick={() => props.onResearch(requiredResearch)}><GameIcon name="research" size={13} />К исследованию</button></div>}
         {amounts(shortages).length > 0 && <div className="colonyEventPreparation"><div className="colonyEventShortage"><span>Не хватает:</span><Amounts value={shortages} /></div><div className="colonyEventActions">
           {!!shortages.ore && <button type="button" className="miniButton" onClick={() => props.onShowBuilding('mine')}>К добыче руды</button>}{!!shortages.energy && <button type="button" className="miniButton" onClick={() => props.onShowBuilding('solar')}>К выработке энергии</button>}{!!shortages.parts && <button type="button" className="miniButton" onClick={() => navigate('production')}>К производству деталей</button>}{!!shortages.credits && props.onNavigate && <button type="button" className="miniButton" onClick={() => navigate('contracts')}>К контрактам</button>}{!!shortages.science && <button type="button" className="miniButton" onClick={() => navigate('research')}>К исследованиям</button>}
@@ -250,9 +247,9 @@ export function ColonyEventCard(props: Props) {
         {amounts(storageShortages).length > 0 && <div className="colonyEventPreparation"><div className="colonyEventShortage"><span>Освободи место на складе:</span><Amounts value={storageShortages} /></div><p>Можно потратить запасы на развитие или увеличить хранилище. Награда должна поместиться целиком.</p><button type="button" className="miniButton" onClick={() => props.onShowBuilding('warehouse')}>К хранилищу</button></div>}
         <Exchange cost={selected.cost} reward={selected.reward} />
         <button type="button" className="action secondary colonyEventResolve" data-event-action={selected.id} disabled={locked || uncertain || !evaluation.canResolve} aria-label={`Применить решение: ${selected.title}`} onClick={() => void resolve(selected.id)}>{visiblePending?.choiceId === selected.id ? 'Применяем решение…' : amounts(selected.cost).length ? 'Потратить ресурсы и применить' : 'Применить без затрат'}<GameIcon name="arrow" size={15} /></button>
-        {!uncertain && !evaluation.canResolve && <small className="colonyEventSafety">Подготовь колонию или сравни другие решения. У события есть вариант без затрат.</small>}
-        <details className="colonyEventResultDetails"><summary>Куда использовать награду<GameIcon name="arrow" size={13} /></summary><div className="colonyEventActions">{colonyEventResourceActions(selected.reward).map(action => <button key={action.destination} type="button" className="miniButton" onClick={() => navigate(action.destination)}><GameIcon name={action.icon} size={14} />{action.label}</button>)}</div><p>Переход бесплатный и не применяет решение.</p></details>
-      </article> : <p className="colonyEventSelectionEmpty">Выбери карточку выше, чтобы увидеть пользу награды и способы подготовки. Сам выбор карточки ничего не тратит.</p>}
+        {!uncertain && !evaluation.canResolve && <small className="colonyEventSafety">Есть вариант без затрат.</small>}
+        <details className="colonyEventResultDetails"><summary>На что потратить награду<GameIcon name="arrow" size={13} /></summary><div className="colonyEventBenefit">{colonyEventResourceGuidance(selected.reward).map(guidance => <p key={guidance.resource}>{guidance.purpose}</p>)}</div><div className="colonyEventActions">{colonyEventResourceActions(selected.reward).map(action => <button key={action.destination} type="button" className="miniButton" onClick={() => navigate(action.destination)}><GameIcon name={action.icon} size={14} />{action.label}</button>)}</div><p>Переход бесплатный и не применяет решение.</p></details>
+      </article> : null}
     </div>
     <MechanicGuide title="Правила событий" steps={[
       'У каждого события три решения. Применяется одно, только после явного нажатия кнопки. Всегда есть вариант без затрат.',

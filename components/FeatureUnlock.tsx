@@ -5,9 +5,11 @@ export function FeatureUnlock({ feature, busy, onResearch }: { feature: ColonyFe
   const config = FEATURE_RESEARCH[feature];
   return <section className="card featureUnlock" aria-labelledby={`feature-${feature}-title`}>
     <span className="featureUnlockIcon"><GameIcon name={config.icon} size={36} /><GameIcon name="lock" size={16} /></span>
-    <h2 id={`feature-${feature}-title`}>{config.title} предстоит открыть</h2>
+    <h2 id={`feature-${feature}-title`}>{config.title}</h2>
     <p>{config.description}</p>
-    <p>Изучи технологию «{config.name}». План покажет нужный уровень базы, лабораторию и стоимость шагов.</p>
-    <button type="button" className="action" disabled={busy} onClick={() => onResearch(config.researchKey)}><GameIcon name="research" size={18} />План открытия</button>
+    <p>Для доступа изучи «{config.name}».</p>
+    <button type="button" className="action" disabled={busy} onClick={() => onResearch(config.researchKey)}>
+      <GameIcon name="research" size={18} />План исследования
+    </button>
   </section>;
 }

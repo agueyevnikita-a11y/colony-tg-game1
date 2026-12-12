@@ -89,17 +89,17 @@ function ScienceDevelopment({ range, resources, goal, busy, onResearch }: {
   if (!comparison || !goal || comparison.rewardRange[1] <= 0) return null;
   const [least, most] = comparison.afterGapRange;
   return <details className="xpScienceDevelopment" data-expedition-science-goal={goal.key}>
-    <summary><GameIcon name="science" size={16} />Наука для технологии «{goal.name}»<GameIcon name="arrow" size={13} /></summary>
-    <p>Сейчас не хватает <GameAmount resource="science">{number(comparison.currentGap)}</GameAmount>. {comparison.currentGap === 0 ? 'Науки для этого шага уже хватает.' : most === 0 ? 'После получения этой добычи нехватка науки покроется.' : <>После получения этой добычи останется <GameAmount resource="science">{number(least)}{least !== most ? `–${number(most)}` : ''}</GameAmount>.</>} Остальные ресурсы и требования технологии проверяются отдельно.</p>
+    <summary><GameIcon name="science" size={16} />Наука для «{goal.name}»<GameIcon name="arrow" size={13} /></summary>
+    <p>Сейчас не хватает <GameAmount resource="science">{number(comparison.currentGap)}</GameAmount>. {comparison.currentGap === 0 ? 'Науки для этого шага уже хватает.' : most === 0 ? 'После получения добычи науки хватит.' : <>После получения этой добычи останется <GameAmount resource="science">{number(least)}{least !== most ? `–${number(most)}` : ''}</GameAmount>.</>} Остальные ресурсы и требования технологии проверяются отдельно.</p>
     <button type="button" className="miniButton" disabled={busy} onClick={() => onResearch(goal.key)}>К технологии<GameIcon name="arrow" size={13} /></button>
     <small>До получения добычи эта наука не входит в запас. Просмотр исследования бесплатный; запуск оплачивается отдельно.</small>
   </details>;
 }
 
 const ROUTE_PURPOSE: Record<string, string> = {
-  local_survey: 'Быстрый вылет за ресурсами и наукой для короткого визита.',
-  orbital_ruins: 'Часовой вылет с шансом найти звёздную карту.',
-  deep_signal: 'Долгий вылет. Квантовая линза встречается только на этом маршруте.',
+  local_survey: 'Быстрый сбор ресурсов и науки.',
+  orbital_ruins: 'Шанс найти звёздную карту.',
+  deep_signal: 'Только здесь можно найти квантовую линзу.',
 };
 
 export function ExpeditionsPanel(props: Props) {
@@ -179,17 +179,20 @@ export function ExpeditionsPanel(props: Props) {
   }
 
   return <section className="card expeditionsPanel" aria-labelledby={`${id}-title`} data-expeditions-panel="">
-    <div className="xpHeading"><div><h2 id={`${id}-title`}><GameIcon name="rocket" size={22} /> Экспедиции</h2><p>Выбирай маршрут, отправляй аппарат и получай добычу после возвращения.</p></div><BuildingArt type="expedition_center" /></div>
-    <div className="xpSlots"><span>Занято слотов: <strong>{activeCount} из {slots}</strong></span><small>{returnedCount > 0 ? 'Забери добычу вернувшихся экспедиций, чтобы освободить их слоты.' : slotsFull ? 'После возвращения забери добычу, чтобы освободить слот.' : `Свободно слотов: ${Math.max(0, slots - activeCount)}. Выбери маршрут для нового вылета.`}</small></div>
-    <p className="xpDevelopmentRole">Наука из вылетов помогает открывать технологии, ресурсы — развивать базу. Артефакты собираются в отдельную коллекцию с наградой за четыре разных вида.</p>
-    <MechanicGuide steps={[
+    <div className="xpHeading"><div><h2 id={`${id}-title`}><GameIcon name="rocket" size={22} /> Экспедиции</h2></div><BuildingArt type="expedition_center" /></div>
+    <div className="xpSlots">
+      <span>Свободно слотов <strong>{Math.max(0, slots - activeCount)} из {slots}</strong></span>
+      {returnedCount > 0 && <small>Забери добычу, чтобы освободить слот.</small>}
+    </div>
+    <MechanicGuide title="Как проходят экспедиции" steps={[
+      'Наука нужна для исследований, а за коллекцию из четырёх разных артефактов полагается рамка.',
       'Просмотр маршрутов бесплатный. Кнопка «Отправить экспедицию» списывает указанную стоимость запуска и занимает один слот.',
       'После возвращения забери всю добычу. Если встретилось событие, выбери решение: его стоимость и итоговая награда показаны у кнопки.',
       'Добыча ждёт получения и не пропадает за время отсутствия. При нехватке места освободи склад; слот останется занят до получения результата.',
     ]} />
     {!props.featureEnabled && <div className="xpPause" role="status">Новые запуски временно приостановлены. Результаты отправленных экспедиций можно получить.</div>}
     {receipt && <div className="xpReceipt" ref={receiptRef} tabIndex={-1} data-expedition-receipt={receipt.runId} role="status"><strong><GameIcon name="check" size={16} /> «{receipt.name}» завершена</strong><Receipt result={receipt.result} onArtifacts={props.onArtifacts} />
-      {Number(receipt.result.science) > 0 && <div className="xpResearchReturn"><p>{props.researchGoal ? `Наука получена. Следующий шаг плана — «${props.researchGoal.name}». Проверь его текущие требования.` : 'Наука получена. Выбери технологию для следующего шага развития.'}</p><button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(props.researchGoal?.key)}>К исследованиям<GameIcon name="arrow" size={14} /></button></div>}
+      {Number(receipt.result.science) > 0 && <div className="xpResearchReturn"><p>{props.researchGoal ? `Дальше по плану — «${props.researchGoal.name}».` : 'Наука зачислена.'}</p><button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(props.researchGoal?.key)}>К исследованиям<GameIcon name="arrow" size={14} /></button></div>}
     </div>}
     {feedback?.target.startsWith('resolve:') && !runs.some((run) => feedback.target.startsWith(`resolve:${run.id}:`)) && notice(feedback.target)}
 
@@ -240,25 +243,26 @@ export function ExpeditionsPanel(props: Props) {
       return <article className={`xpRoute${isFocused ? ' isArtifactTarget' : ''}`} key={option.key} ref={isFocused ? focusedRouteRef : undefined} tabIndex={isFocused ? -1 : undefined} data-expedition-catalog={option.key} aria-labelledby={`${id}-route-${option.key}`}>
         <div className="xpRouteHeading"><h4 id={`${id}-route-${option.key}`}><GameIcon name="rocket" size={18} />{option.name}</h4><span><GameIcon name="clock" size={13} />{duration(Number(option.durationSec ?? 0))}</span></div>
         {ROUTE_PURPOSE[option.key] && <p className="xpRoutePurpose">{ROUTE_PURPOSE[option.key]}</p>}
-        {isFocused && <div className="xpArtifactTarget"><ArtifactArt artifactId={focusedArtifact.id} size={40} /><div><strong>Ищем: {focusedArtifact.name}</strong><span>Шанс этой находки за вылет: {percent(artifactDropChance(option.key, focusedArtifact.id))}%. Находка не гарантирована.</span>{props.onArtifacts && <button type="button" className="miniButton" onClick={() => props.onArtifacts?.(focusedArtifact.id)}>К коллекции<GameIcon name="arrow" size={13} /></button>}</div></div>}
-        <div className="xpRouteRewards"><span className="xpMetaLabel">Добыча нового вылета без событий</span><div>{['ore', 'credits'].flatMap((resource) => Array.isArray(reward[resource]) ? [<GameAmount key={resource} resource={resource}>{number(Number(reward[resource][0]))}–{number(Number(reward[resource][1]))}</GameAmount>] : [])}{scienceRange ? <GameAmount resource="science">{number(scienceRange[0])}–{number(scienceRange[1])}</GameAmount> : <span>Диапазон науки уточняется после обновления исследований.</span>}</div>
+        {isFocused && <div className="xpArtifactTarget"><ArtifactArt artifactId={focusedArtifact.id} size={40} /><div><strong>Ищем: {focusedArtifact.name}</strong><span>Шанс за вылет {percent(artifactDropChance(option.key, focusedArtifact.id))}%.</span>{props.onArtifacts && <button type="button" className="miniButton" onClick={() => props.onArtifacts?.(focusedArtifact.id)}>К коллекции<GameIcon name="arrow" size={13} /></button>}</div></div>}
+        <div className="xpRouteRewards"><span className="xpMetaLabel">Добыча без событий</span><div>{['ore', 'credits'].flatMap((resource) => Array.isArray(reward[resource]) ? [<GameAmount key={resource} resource={resource}>{number(Number(reward[resource][0]))}–{number(Number(reward[resource][1]))}</GameAmount>] : [])}{scienceRange ? <GameAmount resource="science">{number(scienceRange[0])}–{number(scienceRange[1])}</GameAmount> : <span>Обнови исследования для расчёта науки.</span>}</div>
           {Array.isArray(reward.crystals) && Number(reward.crystalsChance) > 0 && <small><GameAmount resource="crystals">{number(Number(reward.crystals[0]))}–{number(Number(reward.crystals[1]))}</GameAmount> · шанс {Math.round(Number(reward.crystalsChance) * 100)}%</small>}
         </div>
-        <ScienceDevelopment range={scienceRange} resources={props.resources} goal={props.researchGoal} busy={locked} onResearch={props.onResearch} />
-        <details className="xpRouteDetails"><summary>Находки и особенности маршрута<GameIcon name="arrow" size={14} /></summary><p>{option.description}</p><div className="xpProbabilities"><span><GameIcon name="artifact_lens" size={18} />Любой артефакт: {Math.round(Number(option.artifactChance ?? 0) * 100)}%</span><span>Шанс события: {Math.round(Number(option.eventChance ?? 0) * 100)}%</span></div>
+        <div className="xpLaunchCost"><span className="xpMetaLabel">Цена запуска</span><Amounts value={option.cost} /></div>
+        {gateText && <div className="xpGate"><span>{gateText}</span>{accessLocked ? <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(FEATURE_RESEARCH.expeditions.researchKey)}>Показать исследование</button> : hqLocked ? <button type="button" className="miniButton" disabled={locked} onClick={props.onUpgradeHq}>Показать улучшение базы</button> : centerLocked ? <button type="button" className="miniButton" disabled={locked} onClick={props.onBuild}>Показать центр экспедиций</button> : researchLocked ? <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(option.requiredResearch)}>Показать исследование</button> : null}</div>}
+        {missingResources && <div className="xpWarning"><span>Не хватает для запуска:</span><Amounts value={shortages} /></div>}
+        {!launchQuote.canClaim && !missingResources && <div className="xpFeedback isError"><span>Цена запуска неизвестна.</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить маршруты</button></div>}
+        {slotsFull && <div className="xpLaunchBlocker"><span>{returnedCount > 0 ? 'Забери добычу, чтобы освободить слот.' : 'Слот освободится после получения добычи.'}</span>{attentionRunId && <button type="button" className="miniButton" onClick={() => focusCard(attentionRunRef.current)}>{returnedCount > 0 ? 'К вернувшейся экспедиции' : 'Показать вылеты'}<GameIcon name="arrow" size={14} /></button>}</div>}
+        <button type="button" className="action secondary xpLaunch" disabled={locked || accessLocked || !props.featureEnabled || !option.unlocked || centerLocked || hqLocked || slotsFull || !launchQuote.canClaim} data-expedition-start={option.key} onClick={() => void start(option)}>{pending === target ? 'Отправляем…' : !props.featureEnabled ? 'Запуски приостановлены' : gateText ? 'Маршрут пока недоступен' : slotsFull ? 'Все слоты заняты' : missingResources ? 'Не хватает ресурсов' : 'Отправить экспедицию'}<GameIcon name="arrow" size={15} /></button>
+        {notice(target)}
+        <details className="xpRouteDetails"><summary>Находки и наука<GameIcon name="arrow" size={14} /></summary><p>{option.description}</p>
+          <ScienceDevelopment range={scienceRange} resources={props.resources} goal={props.researchGoal} busy={locked} onResearch={props.onResearch} />
+          <div className="xpProbabilities"><span><GameIcon name="artifact_lens" size={18} />Любой артефакт: {Math.round(Number(option.artifactChance ?? 0) * 100)}%</span><span>Шанс события: {Math.round(Number(option.eventChance ?? 0) * 100)}%</span></div>
           {routeFinds.length > 0 && <><ul className="xpRouteFinds" aria-label="Основные находки и шанс за вылет">{routeFinds.map(({ artifact, chance }) => {
             const count = artifactCounts.get(artifact.id) ?? 0;
             const content = <><ArtifactArt artifactId={artifact.id} size={28} /><span className="xpFindName"><strong>{artifact.name}</strong><small>{collectionKnown ? count > 0 ? `В коллекции: ${count.toLocaleString('ru-RU')}` : 'Ещё не найден' : 'Основная находка'}</small></span><span className="xpFindChance">{percent(chance)}%</span></>;
             return <li key={artifact.id}>{props.onArtifacts ? <button type="button" className="xpFindLink" aria-label={`Показать в коллекции: ${artifact.name}`} onClick={() => props.onArtifacts?.(artifact.id)}>{content}<GameIcon name="arrow" size={13} /></button> : <div className="xpFindLink">{content}</div>}</li>;
           })}</ul><p>Проценты указаны за один вылет, находка не гарантирована. Дополнительные предметы событий сюда не входят.</p></>}
-          <p>{props.completedResearch ? props.completedResearch.includes('signal_analysis') ? '«Спектральный анализ» уже учтён в показанной науке: +15% с округлением вниз.' : '«Спектральный анализ» увеличит базовую науку новых вылетов на 15% с округлением вниз.' : 'Обнови исследования, чтобы уточнить научную награду нового вылета.'} Награды событий этим бонусом не умножаются. Уже отправленные вылеты сохраняют добычу, рассчитанную при запуске.</p><p>Диапазоны и шансы указаны за один вылет; точная добыча станет известна после возвращения. {props.completedResearch && !props.completedResearch.includes('signal_analysis') && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch('signal_analysis')}>Показать «Спектральный анализ»<GameIcon name="arrow" size={13} /></button>}</p></details>
-        <div className="xpLaunchCost"><span className="xpMetaLabel">Спишется при запуске</span><Amounts value={option.cost} /></div>
-        {gateText && <div className="xpGate"><span>{gateText}</span>{accessLocked ? <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(FEATURE_RESEARCH.expeditions.researchKey)}>Показать исследование</button> : hqLocked ? <button type="button" className="miniButton" disabled={locked} onClick={props.onUpgradeHq}>Показать улучшение базы</button> : centerLocked ? <button type="button" className="miniButton" disabled={locked} onClick={props.onBuild}>Показать центр экспедиций</button> : researchLocked ? <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(option.requiredResearch)}>Показать исследование</button> : null}</div>}
-        {missingResources && <div className="xpWarning"><span>Не хватает для запуска:</span><Amounts value={shortages} /></div>}
-        {!launchQuote.canClaim && !missingResources && <div className="xpFeedback isError"><span>Стоимость запуска пришла не полностью.</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить маршруты</button></div>}
-        {slotsFull && <div className="xpLaunchBlocker"><span>{returnedCount > 0 ? 'Получи добычу вернувшейся экспедиции, чтобы освободить слот.' : 'Дождись возвращения экспедиции и забери добычу, чтобы освободить слот.'}</span>{attentionRunId && <button type="button" className="miniButton" onClick={() => focusCard(attentionRunRef.current)}>{returnedCount > 0 ? 'Показать вернувшуюся экспедицию' : 'Показать вылеты'}<GameIcon name="arrow" size={14} /></button>}</div>}
-        <button type="button" className="action secondary xpLaunch" disabled={locked || accessLocked || !props.featureEnabled || !option.unlocked || centerLocked || hqLocked || slotsFull || !launchQuote.canClaim} data-expedition-start={option.key} onClick={() => void start(option)}>{pending === target ? 'Отправляем…' : !props.featureEnabled ? 'Запуски приостановлены' : gateText ? 'Маршрут пока недоступен' : slotsFull ? 'Все слоты заняты' : missingResources ? 'Не хватает ресурсов' : 'Отправить экспедицию'}<GameIcon name="arrow" size={15} /></button>
-        {notice(target)}
+          <p>{props.completedResearch ? props.completedResearch.includes('signal_analysis') ? '«Спектральный анализ» уже учтён в показанной науке: +15% с округлением вниз.' : '«Спектральный анализ» увеличит базовую науку новых вылетов на 15% с округлением вниз.' : 'Обнови исследования, чтобы уточнить научную награду нового вылета.'} Награды событий этим бонусом не умножаются. Уже отправленные вылеты сохраняют добычу, рассчитанную при запуске.</p><p>Точная добыча станет известна после возвращения. {props.completedResearch && !props.completedResearch.includes('signal_analysis') && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch('signal_analysis')}>Показать «Спектральный анализ»<GameIcon name="arrow" size={13} /></button>}</p></details>
       </article>;
     })}</div>
 

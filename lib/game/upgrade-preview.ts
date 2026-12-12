@@ -14,6 +14,7 @@ export type UpgradePreview = {
   title?: string;
   metrics: { key: string; label: string; resource?: string; icon?: string; before: string; after: string }[];
   note?: string;
+  details?: string;
 };
 const number = (value: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value);
 const hourly = (value: number) => `${number(value)}/ч`;
@@ -59,44 +60,49 @@ export function buildingUpgradePreview(building: UpgradableBuilding, context: Pr
   if (BUILDINGS[type].passive) {
     const current = buildingHourlyProduction(building, context)!, next = buildingHourlyProduction(upgraded, context)!;
     metric('production', 'Производство', hourly(current.perHour), hourly(next.perHour), current.resource);
-    preview.note = `С учётом текущих технологий${context.premium ? ' и Premium' : ''}${current.resource === 'credits' ? '' : ', пока есть место на складе'}. На время улучшения доход этого здания приостановится.`;
+    preview.note = 'На время улучшения доход здания приостановится.';
+    preview.details = `Учтены технологии${context.premium ? ' и Premium' : ''}.${current.resource === 'credits' ? '' : ' Для добычи нужно место на складе.'}`;
   } else if (type === 'warehouse') {
     const current = storageCaps(activeLevels(before, type)), next = storageCaps(activeLevels(after, type));
     for (const [resource, label] of [['ore', 'Руда'], ['energy', 'Энергия'], ['parts', 'Детали']] as const) {
       metric(resource, label, number(Math.floor(current[resource] * effects.storage)), number(Math.floor(next[resource] * effects.storage)), resource);
     }
     preview.title = 'Вместимость всей колонии';
-    preview.note = 'Учтены работающие склады и технологии. Ресурсы в ордерах занимают часть вместимости. Во время работ вклад этого склада временно отключится; имеющиеся запасы сохранятся.';
+    preview.note = 'На время работ склад отключится, имеющиеся запасы сохранятся.';
+    preview.details = 'Учтены работающие склады и технологии. Ресурсы в заявках на рынке занимают место.';
   } else if (type === 'foundry') {
     const quote = (foundryLevel: number) => quoteFoundry({ level: foundryLevel, mode: 'standard', link: 'none', cycles: 1, partsMultiplier: effects.foundryParts });
     const current = quote(level), next = quote(target);
     metric('parts', 'Деталей за цикл', number(current.cycleParts), number(next.cycleParts), 'parts');
     metric('cycleTime', 'Время цикла', cycleDuration(current.cycleSeconds), cycleDuration(next.cycleSeconds), undefined, 'clock');
     metric('queue', 'Циклов в очереди', number(foundryQueueCapacity(level)), number(foundryQueueCapacity(target)), undefined, 'foundry');
-    preview.note = 'Стандартный сплав, обычный режим, без связи с соседом; технологии учтены. Бонусы действуют на новые заказы. Оплаченная очередь продолжит работу; новые заказы доступны после улучшения.';
+    preview.note = 'Оплаченная очередь продолжит работу. Новые заказы можно добавить после улучшения.';
+    preview.details = 'Расчёт для новых заказов со стандартным сплавом в обычном режиме. Учтены технологии, связь с соседом отключена.';
   } else if (type === 'research_lab') {
     metric('science', 'Производство науки', hourly(sciencePerHour([level], completed)), hourly(sciencePerHour([target], completed)), 'science');
     metric('labLevel', 'Уровень для технологий', number(Math.max(0, ...activeLevels(before, type))), number(Math.max(0, ...activeLevels(after, type))), undefined, 'research');
-    preview.note = 'Доступ к технологиям определяет лучший работающий центр; учитываются также база и предыдущие исследования. На время работ этот центр перестанет производить науку. Запущенное исследование продолжится.';
+    preview.note = 'Центр временно перестанет давать науку. Текущее исследование продолжится.';
+    preview.details = 'Доступ к технологиям зависит от лучшего работающего центра, уровня базы и изученных технологий.';
   } else if (type === 'hq') {
     metric('grid', 'Территория', `${cityGridSize(level)}×${cityGridSize(level)}`, `${cityGridSize(target)}×${cityGridSize(target)}`, undefined, 'map');
     const available = (hq: number) => Object.values(BUILDINGS).filter(cfg => cfg.unlockHq <= hq).length;
     metric('buildingTypes', 'Типов зданий по уровню базы', number(available(level)), number(available(target)), undefined, 'build');
     rating();
     const unlocked = Object.values(BUILDINGS).filter(cfg => cfg.unlockHq > level && cfg.unlockHq <= target).map(cfg => cfg.name);
-    preview.note = unlocked.length ? `Новый уровень базы: ${unlocked.join(', ')}. Для части зданий также нужны технологии; требования указаны в каталоге.`
-      : 'Этот уровень повышает рейтинг города. Размер территории и список зданий остаются прежними.';
+    if (unlocked.length) {
+      preview.note = `Новые здания: ${unlocked.join(', ')}. Для некоторых нужны технологии.`;
+    }
   } else if (type === 'expedition_center') {
     const slots = (rows: readonly Building[]) => expeditionSlots(Math.max(0, ...activeLevels(rows, type)), completed);
     metric('expeditionSlots', 'Экспедиций одновременно', number(slots(before)), number(slots(after)), undefined, 'rocket');
     rating();
-    preview.note = 'Число экспедиций определяют лучший работающий центр и технологии. Дополнительный слот центра появляется на уровне 6. Маршруты открываются уровнем базы и исследованиями.';
+    preview.details = 'Число экспедиций зависит от лучшего работающего центра и технологий. На уровне 6 центр даёт ещё одно место. Маршруты открывают улучшения базы и исследования.';
   } else if (type === 'logistics') {
     rating();
-    preview.note = 'Работающий центр открывает проекты снабжения. Уровень не увеличивает их награды. Во время улучшения поставки приостановятся; прогресс и готовые награды сохранятся.';
+    preview.note = 'Поставки приостановятся. Прогресс и готовые награды сохранятся.';
+    preview.details = 'Для поставок нужен работающий центр. Размер наград одинаков на всех уровнях.';
   } else {
     rating();
-    preview.note = 'На этом уровне улучшается рейтинг города. Отдельного бонуса к производству или новых функций у этого улучшения пока нет.';
   }
   return preview;
 }

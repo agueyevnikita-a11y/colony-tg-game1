@@ -7,16 +7,12 @@
 .questPeriodNotice > strong { display:flex; align-items:center; gap:7px; color:#e3cca0; font-size:12px; }
 .colonyApp .questPanel .questPeriodNotice p { margin:0; color:var(--muted); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
 .questPeriodNotice .miniButton { display:inline-flex; align-items:center; justify-content:center; gap:6px; justify-self:start; max-width:100%; white-space:normal; line-height:1.5; }
-.questCounts { display:flex; flex-wrap:wrap; gap:6px 14px; margin:13px 0; color:var(--muted); font-size:11px; line-height:1.7; }
-.questCounts > span { display:inline-flex; gap:6px; }
-.questCounts strong { color:var(--text); }
-.questReadyCount,.questReadyCount strong { color:#b6e6cc; }
 .questBulk { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; margin:12px 0; padding:12px; border:1px solid rgba(128,209,171,.32); border-radius:12px; background:rgba(80,151,116,.10); }
 .questBulk > div { display:flex; flex-direction:column; gap:7px; }
 .questBulk strong { font-size:12px; }
 .questBulk > div > span,.questFeedback > strong { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:12px; }
 .questPanel .questBulk > .action { width:auto; margin:0; padding:10px 14px; font-size:12px; }
-.questFilters { display:flex; flex-wrap:wrap; gap:7px; margin:13px 0; }
+.questFilters { display:flex; flex-wrap:wrap; gap:7px; margin:10px 0; }
 .questFilters > button { min-height:44px; padding:7px 12px; border:1px solid var(--line); border-radius:999px; background:transparent; color:var(--muted); font:inherit; font-size:11px; cursor:pointer; }
 .questFilters > button.active { background:rgba(112,196,173,.13); border-color:rgba(125,210,181,.4); color:#c4e6dc; }
 .questList { display:flex; flex-direction:column; gap:10px; }
@@ -25,29 +21,27 @@
 .questEntry.isClaimed { background:rgba(10,24,33,.12); }
 .questEntry.isExpired { border-style:dashed; background:rgba(10,24,33,.12); }
 .questEntry.isExpired .questProgress > i { background:#738b91; }
-.questEntry.isClaimed .questEntryFoot { margin-top:8px; }
 .questEntryHeading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px 10px; }
 .questEntryHeading h3 { margin:0; font-size:13px; line-height:1.5; }
 .questStatus { display:inline-flex; align-items:center; gap:5px; color:var(--muted); font-size:10px; }
 .isReady .questStatus { color:#b6e6cc; }
 .isClaimed .questStatus { color:#a2bdad; }
 .colonyApp .questEntry > p { margin:7px 0 10px; font-size:12px; line-height:1.55; }
-.colonyApp .questEntry > p.questActionHint { color:var(--muted); font-size:11px; line-height:1.6; }
 .questProgress { height:5px; overflow:hidden; border-radius:99px; background:rgba(140,179,189,.12); margin-top:10px; }
 .questProgress > i { display:block; height:100%; border-radius:inherit; background:#71bdb6; }
 .isReady .questProgress > i { background:#92d3aa; }
 .isClaimed .questProgress > i { background:#637f73; }
-.questProgressText { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; margin:6px 0 13px; color:var(--muted); font-size:10px; line-height:1.5; }
-.questEntryFoot { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.questProgressText { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; margin:6px 0 0; color:var(--muted); font-size:10px; line-height:1.5; }
+.questEntryFoot { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:8px; }
 .questReward { display:flex; align-items:center; flex-wrap:wrap; gap:7px 13px; font-size:12px; }
 .colonyApp .questPanel button { min-height:44px; }
-.questPanel .miniButton { min-height:44px; font-size:11px; }
-.questClaim { border-color:rgba(128,209,171,.4); color:#c6ecd5; }
+.questPanel .miniButton { min-height:44px; max-width:100%; white-space:normal; font-size:12px; }
+.questPanel .questClaim,.questBulk > .action { background:#a0ddc1; color:#10221c; border-color:transparent; }
+.questPanel .questClaim { padding-inline:16px; }
+.questFilters > button:disabled { opacity:.65; cursor:default; }
 .questNavigate { display:inline-flex; align-items:center; justify-content:center; gap:5px; }
-.questReceived { display:inline-flex; align-items:center; gap:5px; color:#a2bdad; font-size:11px; }
-.questExpiredAction { color:var(--muted); font-size:11px; line-height:1.5; }
-.questNextGoal { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; max-width:100%; margin-bottom:2px; color:#b7dedb; font-size:10px; line-height:1.6; }
-.questGoalDetails { min-width:0; margin:0 0 12px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:rgba(8,22,31,.18); }
+.questNextGoal { display:inline-flex; align-items:center; gap:5px; color:#b7dedb; font-size:11px; line-height:1.6; }
+.questGoalDetails { min-width:0; margin:8px 0 -7px; border-top:1px solid var(--line); }
 .colonyApp .questPanel .questGoalDetails > summary { min-height:44px; box-sizing:border-box; align-content:center; padding:10px 0; color:#b9d4d7; font-size:11px; line-height:1.6; cursor:pointer; overflow-wrap:anywhere; }
 .questGoalDetails > div { display:grid; min-width:0; gap:9px; padding:0 0 12px; }
 .colonyApp .questPanel .questGoalDetails p { margin:0; color:var(--muted); font-size:11px; line-height:1.65; overflow-wrap:anywhere; }
@@ -61,4 +55,4 @@
 .questFeedback > span { flex:1; min-width:130px; }
 .questEmpty { display:flex; align-items:flex-start; flex-direction:column; gap:10px; padding:12px; border:1px solid var(--line); border-radius:12px; color:var(--muted); font-size:12px; line-height:1.6; }
 .questPanel button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-@media(max-width:360px) { .questEntry { padding:11px; } .questPanel .questBulk > .action { width:100%; } .questEntryFoot > .miniButton { width:100%; } .questCounts { gap:5px 11px; } }
+@media(max-width:360px) { .questEntry { padding:11px; } .questPanel .questBulk > .action { width:100%; } .questEntryFoot > .questNavigate { width:100%; } }

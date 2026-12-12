@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
+import { ResourceShortage } from '@/components/ResourceShortage';
+import { BUILDINGS } from '@/lib/game/config';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { contractCompletionReceipt } from '@/lib/game/contract-receipt';
 import { durationText } from '@/lib/game/format';
@@ -16,6 +18,7 @@ type Props = {
   onComplete: (id: string) => Promise<unknown>;
   onBuild: () => void;
   onProduction: () => void;
+  onOpenMine?: () => void;
   onRefresh: () => void;
 };
 type Feedback = { id: string; error: boolean; text: string; resource?: string; amount?: number; credits?: number };
@@ -29,6 +32,22 @@ function timeLeft(end: number, now: number) {
   return durationText((end - now) / 1000);
 }
 
+const hubCost = BUILDINGS.trade_hub.baseBuildCost;
+
+function contractTerms(contract: any, resources: Props['resources'], now: number) {
+  const contractId = String(contract.id ?? '');
+  const amount = number(contract.amount);
+  const credits = Number(contract.credit_reward);
+  const stock = number(resources[contract.resource]);
+  const deadline = Date.parse(contract.expires_at ?? '');
+  const expired = Number.isFinite(deadline) && deadline <= now;
+  const valid = !!contractId && ['ore', 'parts'].includes(contract.resource)
+    && Number.isSafeInteger(amount) && amount > 0
+    && contract.credit_reward != null && String(contract.credit_reward).trim() !== ''
+    && Number.isSafeInteger(credits) && credits >= 0;
+  return { contractId, amount, credits, stock, deadline, expired, valid, ready: valid && !expired && stock >= amount };
+}
+
 export function ContractsPanel(props: Props) {
   const id = useId();
   const [now, setNow] = useState(() => Date.now());
@@ -36,14 +55,26 @@ export function ContractsPanel(props: Props) {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
   const submitGuard = useRef(false);
+  const receiptRef = useRef<HTMLDivElement>(null);
   const locked = props.busy || pendingId !== null;
   const activeHub = props.buildings.some((building) => building.type === 'trade_hub' && building.status === 'active');
   const pendingHub = props.buildings.find((building) => building.type === 'trade_hub' && ['building', 'upgrading'].includes(building.status));
   const enabled = props.info?.enabled ?? activeHub;
   const nextAt = Date.parse(props.info?.nextAt ?? '');
   const hubEnd = Date.parse(pendingHub?.completes_at ?? '');
-  const contracts = props.contracts.filter((contract) => !completedIds.has(String(contract.id)));
-  const errorInList = feedback?.error && enabled && contracts.some((contract) => String(contract.id) === feedback.id);
+  const contracts = props.contracts
+    .filter(contract => !completedIds.has(String(contract.id)))
+    .map(contract => ({ contract, ...contractTerms(contract, props.resources, now) }))
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || Number(a.expired) - Number(b.expired));
+  const errorInList = feedback?.error && enabled && contracts.some(row => row.contractId === feedback.id);
+
+  useEffect(() => {
+    const receipt = receiptRef.current;
+    if (!receipt || receipt.closest('[hidden]')) return;
+    // The completed order and its focused button have been removed.
+    if (document.activeElement === document.body) receipt.focus({ preventScroll: true });
+    receipt.scrollIntoView({ block: 'nearest' });
+  }, [feedback]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -51,17 +82,14 @@ export function ContractsPanel(props: Props) {
   }, []);
 
   async function complete(contract: any) {
-    const contractId = String(contract.id ?? '');
-    const deadline = Date.parse(contract.expires_at ?? '');
-    const amount = number(contract.amount);
-    if (locked || submitGuard.current || !enabled || !contractId || completedIds.has(contractId)
-      || !['ore', 'parts'].includes(contract.resource) || amount <= 0
-      || number(props.resources[contract.resource]) < amount) return;
-    if (Number.isFinite(deadline) && deadline <= Date.now()) {
+    const { contractId, expired, ready } = contractTerms(contract, props.resources, Date.now());
+    if (locked || submitGuard.current || !enabled || completedIds.has(contractId)) return;
+    if (expired) {
       setNow(Date.now());
       setFeedback({ id: contractId, error: true, text: 'Срок контракта истёк. Обнови заказы — ресурсы не списаны.' });
       return;
     }
+    if (!ready) return;
     submitGuard.current = true;
     setPendingId(contractId);
     setFeedback(null);
@@ -80,49 +108,76 @@ export function ContractsPanel(props: Props) {
 
   return <section className="card contractsPanel rewardsPanel" aria-labelledby={`${id}-title`} aria-busy={pendingId !== null}>
     <h2 id={`${id}-title`}><GameIcon name="contracts" />Контракты колонии</h2>
-    <p>Передай заказчику руду или детали и получи кредиты на развитие. Ресурсы спишутся только при выполнении.</p>
+    {props.busy && !pendingId && <p className="contractAvailability" role="status">Дождись завершения текущего действия.</p>}
+    {feedback && !feedback.error && <div ref={receiptRef} tabIndex={-1} className="notice rewardFeedback rewardSuccess" role="status">
+      <GameIcon name="check" size={18} />
+      <div>
+        <strong>{feedback.text}</strong>
+        <span>Списано <GameAmount resource={feedback.resource ?? 'ore'}>{quantity(feedback.amount ?? 0)}</GameAmount></span>
+        <span>Получено <GameAmount resource="credits">{quantity(feedback.credits ?? 0)}</GameAmount></span>
+      </div>
+    </div>}
     {!enabled ? activeHub ? <div className="rewardEmptyState">
-      <strong>Проверим доступность контрактов</strong><p>Торговый узел работает, но заказы пока недоступны. Обнови данные колонии.</p>
+      <p>Торговый узел работает. Заказы пока недоступны.</p>
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить заказы</button>
     </div> : pendingHub ? <div className="rewardEmptyState">
       <strong><GameIcon name="clock" size={16} />Торговый узел {pendingHub.status === 'upgrading' ? 'улучшается' : 'строится'}</strong>
-      <p>{Number.isFinite(hubEnd) && hubEnd > now ? <>До готовности: <span role="timer" aria-live="off">{timeLeft(hubEnd, now)}</span>. Контракты появятся, когда узел начнёт работать.</> : 'Обнови колонию, чтобы проверить готовность узла и получить заказы.'}</p>
+      <p>{Number.isFinite(hubEnd) && hubEnd > now ? <>Контракты откроются через <span role="timer" aria-live="off">{timeLeft(hubEnd, now)}</span>.</> : 'Проверь, появились ли заказы.'}</p>
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить готовность узла</button>
     </div> : <div className="rewardEmptyState">
-      <p>Построй торговый узел: он откроет контракты колонии. Для рынка игроков дополнительно изучи «Межколониальную торговлю».</p>
-      <button type="button" className="action secondary" disabled={locked} onClick={props.onBuild}>Построить торговый узел</button>
+      <strong><GameIcon name="building" size={17} />Нужен торговый узел</strong>
+      <div className="contractHubCost">Стоимость {Object.entries(hubCost).map(([resource, cost]) =>
+        <GameAmount resource={resource} key={resource}>{quantity(cost)}</GameAmount>)}</div>
+      <ResourceShortage cost={hubCost} resources={props.resources} />
+      <div className="contractHubActions">
+        {number(props.resources.parts) < (hubCost.parts ?? 0) && <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>К производству деталей</button>}
+        {props.onOpenMine && number(props.resources.ore) < (hubCost.ore ?? 0) && <button type="button" className="miniButton" disabled={locked} onClick={props.onOpenMine}>К шахте</button>}
+        <button type="button" className="action secondary" disabled={locked} onClick={props.onBuild}>Выбрать место для узла</button>
+      </div>
     </div> : contracts.length === 0 ? <div className="rewardEmptyState">
       <strong>Сейчас нет активных заказов</strong>
-      <p>{Number.isFinite(nextAt) && nextAt > now ? <>Новые заказы — не раньше чем через <span role="timer" aria-live="off">{timeLeft(nextAt, now)}</span>. Пока можно пополнить запасы.</> : 'Торговый узел работает. Проверь, появились ли новые заказы.'}</p>
+      {Number.isFinite(nextAt) && nextAt > now && <p>Новые заказы не раньше чем через <span role="timer" aria-live="off">{timeLeft(nextAt, now)}</span>.</p>}
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить заказы</button>
     </div> : <div className="contractsList">
-      {contracts.map((contract) => {
-        const contractId = String(contract.id);
-        const amount = number(contract.amount), credits = number(contract.credit_reward);
-        const missing = Math.max(0, amount - number(props.resources[contract.resource]));
-        const deadline = Date.parse(contract.expires_at ?? '');
-        const expired = Number.isFinite(deadline) && deadline <= now;
-        const valid = ['ore', 'parts'].includes(contract.resource) && amount > 0;
+      {contracts.map(({ contract, contractId, amount, credits, stock, deadline, expired, valid, ready }) => {
         const rowError = feedback?.error && feedback.id === contractId ? feedback.text : null;
-        return <article className={`contractEntry${expired ? ' isExpired' : ''}`} key={contractId} data-contract-id={contractId} aria-labelledby={`${id}-${contractId}`}>
-          <div className="rewardEntryHeading"><h3 id={`${id}-${contractId}`}>{contract.resource === 'parts' ? 'Поставка деталей' : 'Поставка руды'}</h3><span className="contractDeadline"><GameIcon name="clock" size={13} />{expired ? 'Срок истёк' : Number.isFinite(deadline) ? <span role="timer" aria-live="off">{timeLeft(deadline, now)}</span> : 'Срок проверит сервер'}</span></div>
-          {!expired && valid && <p className={`contractAvailability${missing === 0 ? ' isReady' : ''}`}><GameIcon name={missing === 0 ? 'check' : 'clock'} size={13} />{missing === 0 ? 'Можно выполнить' : 'Нужны ресурсы'}</p>}
-          <div className="rewardExchange"><div><span>Спишется</span><strong><GameAmount resource={contract.resource}>{quantity(amount)}</GameAmount></strong></div><GameIcon name="arrow" size={16} /><div><span>Получишь</span><strong><GameAmount resource="credits">{quantity(credits)}</GameAmount></strong></div></div>
-          {expired ? <div className="contractExpired"><p>Этот заказ уже нельзя выполнить. Обнови список заказов.</p><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить заказы</button></div> : <>
-            {!valid && <div className="notice error rewardFeedback" role="alert"><span>Условия заказа пришли не полностью. Обнови список.</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить заказы</button></div>}
-            {missing > 0 && <div className="rewardShortage"><span>Не хватает:</span><GameAmount resource={contract.resource}>{quantity(Math.ceil(missing))}</GameAmount>{contract.resource === 'parts' && <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>К производству</button>}</div>}
-            <button type="button" className="action secondary contractComplete" data-contract-action={contractId} disabled={locked || missing > 0 || !valid} onClick={() => void complete(contract)}>{pendingId === contractId ? 'Выполняем контракт…' : 'Выполнить контракт'}</button>
+        const rowId = `${id}-${contractId}`;
+        return <article className={`contractEntry${expired ? ' isExpired' : ready ? ' isReady' : ''}`} key={contractId} data-contract-id={contractId} aria-labelledby={rowId}>
+          <div className="rewardEntryHeading">
+            <h3 id={rowId}>{!valid ? 'Условия недоступны' : contract.resource === 'parts' ? 'Поставка деталей' : 'Поставка руды'}</h3>
+            <span className="contractDeadline"><GameIcon name="clock" size={14} />{expired ? 'Срок истёк' : Number.isFinite(deadline) ? <span role="timer" aria-live="off"><span className="gameSrOnly">Осталось </span>{timeLeft(deadline, now)}</span> : 'Срок проверит сервер'}</span>
+          </div>
+          {expired || !valid ? <div className="contractExpired">
+            <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить заказы</button>
+          </div> : <>
+            <div className="rewardExchange" id={`${rowId}-terms`}>
+              <div><span>Спишется</span><strong><GameAmount resource={contract.resource}>{quantity(amount)}</GameAmount></strong></div>
+              <GameIcon name="arrow" size={16} />
+              <div><span>Получишь</span><strong><GameAmount resource="credits">{quantity(credits)}</GameAmount></strong></div>
+            </div>
+            {ready ? <>
+              <div className="contractAvailability isReady" id={`${rowId}-balance`}>
+                <GameIcon name="check" size={14} />Останется на складе <GameAmount resource={contract.resource}>{quantity(Math.floor(stock - amount))}</GameAmount>
+              </div>
+              <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance`} disabled={locked} onClick={() => void complete(contract)}>
+                {pendingId === contractId ? 'Выполняем контракт…' : 'Выполнить контракт'}
+              </button>
+            </> : <div className="rewardShortage">
+              <span>Не хватает</span><GameAmount resource={contract.resource}>{quantity(Math.ceil(amount - stock))}</GameAmount>
+              {contract.resource === 'parts'
+                ? <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>К производству деталей</button>
+                : props.onOpenMine && <button type="button" className="miniButton" disabled={locked} onClick={props.onOpenMine}>К шахте</button>}
+            </div>}
           </>}
           {rowError && <div className="notice error rewardFeedback" role="alert"><span>{rowError}</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить колонию</button></div>}
         </article>;
       })}
     </div>}
-    {feedback && !feedback.error && <div className="notice rewardFeedback rewardSuccess" role="status"><GameIcon name="check" size={18} /><div><strong>{feedback.text}</strong><span>Списано: <GameAmount resource={feedback.resource ?? 'ore'}>{quantity(feedback.amount ?? 0)}</GameAmount></span><span>Получено: <GameAmount resource="credits">{quantity(feedback.credits ?? 0)}</GameAmount></span></div></div>}
     {feedback?.error && !errorInList && <div className="notice error rewardFeedback" role="alert"><span>{feedback.text}</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить колонию</button></div>}
-    <MechanicGuide steps={[
-      'Сравни цену поставки и награду. Заказ выполняется целиком; ресурсы спишутся только по кнопке «Выполнить контракт».',
-      'Нехватка показана у действия. Детали можно изготовить в производстве; открытие раздела не запускает плавку.',
-      'Торговый узел выдаёт до трёх новых заказов за шесть часов. Каждый заказ имеет свой срок; пропущенный заказ не списывает ресурсы и не уменьшает рейтинг.',
+    <MechanicGuide title="Как выполнить контракт" steps={[
+      'Передай всю партию руды или деталей по кнопке «Выполнить контракт». Сразу получишь кредиты. За пропуск штрафов нет.',
+      'Торговый узел выдаёт до трёх новых заказов за шесть часов. У каждого свой срок.',
+      'Для торговли с игроками дополнительно изучи «Межколониальную торговлю».',
     ]} />
   </section>;
 }

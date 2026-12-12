@@ -31,6 +31,28 @@ test('elapsed jobs request verification and explain storage reserved by market e
   assert.equal(item({...game,activeJobs:[game.activeJobs[1]]},'production').hint,'Циклов в очереди: 1');
 });
 
+test('finished batches share storage across workshops without changing the route or ready count', () => {
+  const game = {
+    buildings: ['a', 'b'].map(id => ({ id, type: 'foundry', status: 'active' })),
+    state: { parts: '15' }, caps: { parts: 100 }, escrow: { parts: 20 },
+    activeJobs: [
+      { building_id: 'a', completes_at: before, parts_reward: '35' },
+      { building_id: 'b', completes_at: new Date(now).toISOString(), parts_reward: 35 },
+      { building_id: 'a', completes_at: after, parts_reward: 35 },
+      { building_id: 'missing', completes_at: before, parts_reward: 35 },
+    ],
+  };
+  const blocked = item(game, 'production');
+  assert.equal(blocked.hint, 'Не хватает места'); // 70 ready, 65 free
+  assert.equal(blocked.action ?? blocked.key, 'production');
+  assert.equal(blocked.attention, true);
+  assert.equal(blocked.badge, 2);
+  const fits = item({ ...game, escrow: { parts: 15 } }, 'production');
+  assert.equal(fits.hint, 'Проверить выпуск'); // Exactly 70 free
+  assert.equal(fits.badge, 2);
+  assert.equal(item({ ...game, caps: undefined }, 'production').hint, 'Проверить выпуск');
+});
+
 test('research and event attention follow actual state and never invent an unlock', () => {
   assert.equal(item({research:{active:{completes_at:after}}},'research').attention,false);
   assert.equal(item({research:{active:{completes_at:before}}},'research').hint,'Проверить результат');

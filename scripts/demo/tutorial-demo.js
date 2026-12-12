@@ -1,0 +1,392 @@
+import { BUILDINGS, HQ_UPGRADES, cityGridSize } from '@/lib/game/config';
+import { upgradeCost, storageCaps, passiveRate, upgradeTimeSec, buildTimeSec } from '@/lib/game/economy';
+import { constructionQueue } from '@/lib/game/construction';
+import { cityScore } from '@/lib/game/city-score';
+import { RESEARCH_TREE, researchByKey, sciencePerHour, productionMultipliers, offlineCapHours } from '@/lib/game/research';
+import { calculateResearchIncomeSegments } from '@/lib/game/research-income';
+import { colonyUnlocks } from '@/lib/game/unlocks';
+import { TUTORIAL_STEPS, tutorialConditionMet } from '@/lib/game/tutorial';
+import { quoteFoundry, availableFoundryLinks, availableFoundryRecipes, foundryQueueCapacity, collectableFoundryJobs } from '@/lib/game/foundry';
+import { DECOR_CATALOG, decorByType, decorRequirements } from '@/lib/game/decor';
+
+const PASSIVE_RESOURCES = ['ore', 'energy', 'credits', 'science'];
+const CONTRACT_PERIOD = 6 * 3600 * 1000;
+// Do not sell unlocks for features that have no implementation in this session.
+const availableResearch = RESEARCH_TREE.filter(item =>
+  item.branch !== 'exploration' && item.unlockFeature !== 'market' && item.key !== 'archive_network');
+const unavailableBuildings = new Set(['expedition_center', 'logistics']);
+
+function guard(ok, message = 'Проверь выбранное действие.') {
+  if (!ok) throw new Error(message);
+}
+
+function capacities(warehouseLevels, multiplier) {
+  const limits = storageCaps(warehouseLevels);
+  for (const key of Object.keys(limits)) limits[key] = Math.floor(limits[key] * multiplier);
+  return limits;
+}
+
+function researchCatalog(game, completed) {
+  const labs = game.buildings.filter(b => b.type === 'research_lab').sort((a, b) => b.level - a.level);
+  const activeLabs = labs.filter(b => b.status === 'active');
+  const best = activeLabs[0] ?? labs[0];
+  const { active } = game.research;
+  const enabled = activeLabs.length > 0;
+  game.scienceRate = sciencePerHour(activeLabs.map(b => b.level), completed);
+  game.research = {
+    enabled, active, completed: [...completed], labLevel: best?.level ?? 0, labStatus: best?.status ?? 'missing',
+    catalog: availableResearch.map(item => ({
+      ...item,
+      unlockedByHq: game.state.hq_level >= item.unlockHq,
+      unlockedByLab: enabled && best.level >= item.labLevel,
+      prereqsMet: item.prereqs.every(key => completed.has(key)),
+      status: completed.has(item.key) ? 'completed' : active?.research_key === item.key ? 'researching' : 'locked',
+    })),
+  };
+}
+
+// One isolated session. Only game rules, no imports from the server, Telegram or persistence.
+export function createTutorialDemo(time = Date.now()) {
+  let now = time;
+  let serial = 0;
+  const stamp = (delta = 0) => new Date(now + 1000 * delta).toISOString();
+  const subscribers = new Set();
+  const receipts = new Map();
+  const fractional = { ore: 0, energy: 0, credits: 0, science: 0 };
+  const id = (prefix, items) => items.some(x => x.id === prefix) ? prefix + '-' + (++serial) : prefix;
+  const startingBuildings = [['hq', 2, 2], ['mine', 0, 2], ['solar', 4, 2], ['warehouse', 2, 4]];
+  let game = {
+    userId: 'qa', telegramUser: { id: 11001 },
+    state: {
+      user_id: 'qa', ore: 1100, energy: 300, parts: 0, credits: 700, crystals: 20,
+      science: 0, hq_level: 1, premium: false, tutorial_step: 0,
+    },
+    stats: { foundry_jobs_started: 0, contracts_completed: 0 },
+    escrow: { ore: 0, parts: 0, energy: 0 },
+    profile: { colony_name: 'Моя колония', profile_bio: '', profile_completed_at: null },
+    buildings: startingBuildings.map(([type, x, y]) => ({ type, id: 'Building-' + type, x, y, level: 1, status: 'active' })),
+    decor: [], cosmetics: [], activeJobs: [],
+    // Technology unlocks are real, but the offline demo cannot handle exchanges or flights.
+    flags: { closed_beta_banner: true, market: false, expeditions: false },
+    research: { completed: [], active: null },
+    contracts: [], contractsInfo: { enabled: false, nextAt: null }, inbox: { messages: [], unread: 0 },
+  };
+
+  function cellIsFree(x, y) {
+    return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < game.gridSize && y < game.gridSize
+      && ![...game.buildings, ...game.decor].some(item => item.x === x && item.y === y);
+  }
+
+  function publish() {
+    const s = game.state;
+    const hq = s.hq_level;
+    const completed = new Set(game.research.completed);
+    const effects = productionMultipliers(completed);
+    game.gridSize = cityGridSize(hq);
+    s.city_score = cityScore(game.buildings, hq);
+    game.offlineCapHours = offlineCapHours(false, completed);
+    game.unlocks = colonyUnlocks(completed);
+    game.production = {
+      partsMultiplier: effects.foundryParts, recipesEnabled: true,
+      unlockedRecipes: availableFoundryRecipes(completed).map(recipe => recipe.id),
+    };
+    const catalog = items => Object.entries(items).map(([type, cfg]) => ({
+      type, ...cfg, unlockedByResearch: !cfg.unlockResearch || completed.has(cfg.unlockResearch),
+      researchRequirementName: researchByKey(cfg.unlockResearch)?.name ?? null,
+    }));
+    game.catalog = catalog(BUILDINGS).filter(item => !unavailableBuildings.has(item.type));
+    game.decorCatalog = catalog(DECOR_CATALOG);
+    for (const b of game.buildings) {
+      const level = b.level + 1;
+      const duration = upgradeTimeSec(b.type, level);
+      const rate = passiveRate(b.type, b.level);
+      b.production = rate && { ...rate, perHour: Math.floor(rate.perHour * (effects[rate.resource] ?? 1)) };
+      b.nextUpgrade = duration ? {
+        level, cost: b.type === 'hq' ? HQ_UPGRADES[level].cost : upgradeCost(b.type, b.level), timeSec: duration,
+      } : null;
+    }
+    researchCatalog(game, completed);
+    const step = s.tutorial_step;
+    const done = step >= TUTORIAL_STEPS.length;
+    const conditionMet = tutorialConditionMet(step, s, game.buildings, game.stats);
+    game.tutorial = {
+      step, total: TUTORIAL_STEPS.length, completed: done,
+      current: done ? null : { ...TUTORIAL_STEPS[step], conditionMet }, catalog: TUTORIAL_STEPS,
+    };
+    for (const fn of [...subscribers]) fn();
+  }
+
+  function apply(resources, direction = 1, { reward = false } = {}) {
+    for (const [key, value] of Object.entries(resources)) {
+      if (key === 'cosmeticId') {
+        game.cosmetics.push({ cosmetic_id: value, category: 'title' });
+        continue;
+      }
+      if (!value) continue;
+      const amount = game.state[key] + direction * value;
+      guard(Number.isFinite(amount) && amount >= 0, 'Не хватает ресурсов. Проверь запасы.');
+      // Existing stock can exceed the reduced cap during a warehouse upgrade.
+      game.state[key] = reward ? amount : Math.min(amount, Math.max(game.state[key], game.caps[key] ?? Infinity));
+    }
+  }
+
+  function due() {
+    const hub = game.buildings.some(b => b.type === 'trade_hub' && b.status === 'active');
+    return game.buildings.some(b => b.status !== 'active' && Date.parse(b.completes_at) <= now)
+      || (game.research.active && Date.parse(game.research.active.completes_at) <= now)
+      || game.activeJobs.some(j => Date.parse(j.completes_at) <= now && j.parts_reward + game.state.parts <= game.caps.parts)
+      || (hub && (!game.contractsInfo.nextAt || Date.parse(game.contractsInfo.nextAt) <= now));
+  }
+
+  function settleContracts(hubReadyAt) {
+    const hub = game.buildings.some(b => b.type === 'trade_hub' && b.status === 'active');
+    game.contractsInfo.enabled = hub;
+    if (!hub || Date.parse(game.contractsInfo.nextAt) > now) return;
+    // Keep the six-hour cycle anchored at the completion of the first trading hub.
+    const previous = game.contractsInfo.nextAt;
+    const start = Math.max(previous ? Date.parse(previous) : 0, hubReadyAt ?? 0);
+    const expires = start + (Math.floor((now - start) / CONTRACT_PERIOD) + 1) * CONTRACT_PERIOD;
+    const batch = previous || expires > start + CONTRACT_PERIOD ? '-' + expires : '';
+    const hq = game.state.hq_level;
+    game.contractsInfo.nextAt = new Date(expires).toISOString();
+    game.contracts = [['ore', 230 + 80 * hq], ['ore', 295 + 80 * hq], ['parts', 40 + 15 * hq]].map(([resource, amount], i) => ({
+      id: 'contract-' + i + batch, resource, amount,
+      credit_reward: Math.round(amount * (resource === 'ore' ? 2.7 + .12 * hq : 18 + 1.5 * hq)),
+      expires_at: game.contractsInfo.nextAt,
+    }));
+  }
+
+  function settle() {
+    const { active, completed } = game.research;
+    if (active && Date.parse(active.completes_at) <= now) {
+      completed.push(active.research_key);
+      game.research.active = null;
+    }
+    let hubReadyAt;
+    for (const b of game.buildings) {
+      if (b.status === 'active' || Date.parse(b.completes_at) > now) continue;
+      if (b.type === 'trade_hub' && !game.contractsInfo.enabled) {
+        hubReadyAt = Math.min(hubReadyAt ?? Infinity, Date.parse(b.completes_at));
+      }
+      b.status = 'active';
+      b.level = b.target_level ?? 1;
+      b.target_level = null;
+      b.completes_at = null;
+      if (b.type === 'hq') game.state.hq_level = b.level;
+    }
+    const warehouses = game.buildings.filter(b => b.type === 'warehouse' && b.status === 'active');
+    game.caps = capacities(warehouses.map(b => b.level), productionMultipliers(new Set(completed)).storage);
+    game.activeJobs.sort((a, b) => Date.parse(a.completes_at) - Date.parse(b.completes_at) || a.id.localeCompare(b.id));
+    const ready = game.activeJobs.filter(job => Date.parse(job.completes_at) <= now);
+    const collected = new Set(collectableFoundryJobs(ready, game.caps.parts - game.state.parts));
+    for (const job of collected) apply({ parts: job.parts_reward });
+    game.activeJobs = game.activeJobs.filter(job => !collected.has(job));
+    settleContracts(hubReadyAt);
+  }
+
+  function advance(seconds = 0) {
+    guard(Number.isFinite(seconds) && seconds >= 0 && Number.isFinite(new Date(now + seconds * 1000).getTime()));
+    const from = now;
+    now += 1000 * seconds;
+    const { completed, active } = game.research;
+    const research = completed.map(key => ({ key, completedAt: null }));
+    if (active) research.push({ key: active.research_key, completedAt: active.completes_at });
+    // The same timeline as the server. No income before a building opens or a bonus takes effect.
+    const segments = calculateResearchIncomeSegments({ from, to: now, premium: false, buildings: game.buildings, research });
+    const state = { ...game.state };
+    let changed = false;
+    for (const segment of segments) {
+      const limits = capacities(segment.warehouseLevels, segment.storageMultiplier);
+      for (const key of PASSIVE_RESOURCES) {
+        const total = fractional[key] + segment[key];
+        const whole = Math.floor(total + 1e-9);
+        const limit = Math.max(state[key], limits[key] ?? Infinity);
+        const amount = Math.min(state[key] + whole, limit);
+        fractional[key] = amount >= limit ? 0 : Math.max(0, total - whole);
+        changed ||= amount !== state[key];
+        state[key] = amount;
+      }
+    }
+    if (!changed && !due()) return;
+    game = structuredClone(game);
+    game.state = state;
+    settle();
+    publish();
+  }
+
+  function refresh() {
+    advance(0);
+    return game;
+  }
+
+  // Keep the guided route viable if the player explores optional spending first.
+  function reserve() {
+    const s = game.state;
+    if (s.hq_level >= 2 || game.buildings.some(b => b.type === 'hq' && b.status === 'upgrading')) return;
+    const needs = type => !game.buildings.some(b => b.type === type);
+    const unfinished = !game.stats.contracts_completed;
+    const needsCycle = !game.stats.foundry_jobs_started;
+    const ore = (needs('foundry') ? 180 : 0) + (needs('trade_hub') ? 220 : 0) + (needsCycle ? 100 : 0)
+      + (unfinished ? 310 : 0) + (s.tutorial_step <= 4 ? 50 : 400);
+    const credits = (needs('foundry') ? 120 : 0) + (needs('trade_hub') ? 180 : 0) + (unfinished ? 0 : 250);
+    const expected = s.parts + game.activeJobs.reduce((a, j) => a + j.parts_reward, 0)
+      + (needsCycle ? 35 : 0) + (s.tutorial_step <= 2 ? 15 : 0) + (s.tutorial_step <= 4 ? 20 : 0);
+    guard(s.ore >= ore && s.credits >= credits && expected >= 50 + (needs('trade_hub') ? 20 : 0),
+      'Эти ресурсы нужны для обучения. Сначала выполни задание на карте или выбери меньшую партию.');
+  }
+
+  function startResearch(key) {
+    const item = researchByKey(key);
+    const research = game.research;
+    guard(item, 'Исследование не найдено.');
+    guard(availableResearch.some(entry => entry.key === key), 'Эта технология доступна в полной версии игры.');
+    guard(research.enabled, 'Нужен работающий исследовательский центр.');
+    guard(game.state.hq_level >= item.unlockHq, 'Требуется база ур. ' + item.unlockHq + '.');
+    guard(research.labLevel >= item.labLevel, 'Требуется исследовательский центр ур. ' + item.labLevel + '.');
+    guard(!research.completed.includes(key), 'Исследование уже завершено.');
+    guard(!research.active, 'Дождись завершения текущего исследования.');
+    guard(item.prereqs.every(required => research.completed.includes(required)), 'Сначала заверши предыдущие исследования ветки.');
+    guard(game.state.science >= item.science, 'Нужно ' + item.science + ' науки.');
+    apply({ ...item.cost, science: item.science }, -1);
+    research.active = { research_key: key, status: 'researching', started_at: stamp(), completes_at: stamp(item.timeSec) };
+    return item;
+  }
+
+  function perform(url, body = {}) {
+    const s = game.state;
+    const b = game.buildings.find(b => b.id === body.buildingId);
+    const checkBuild = () => guard(!constructionQueue(game.buildings, false).full, 'Дождись завершения текущей стройки.');
+    const { x, y, type } = body;
+    const checkCell = () => guard(cellIsFree(x, y), 'Место занято. Выбери свободную клетку.');
+    switch (url) {
+      case '/api/profile/update': {
+        const clean = value => String(value ?? '').replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+        const name = clean(body.colonyName), bio = clean(body.bio);
+        guard(name.length >= 3 && name.length <= 24, 'Введи название от 3 до 24 символов.');
+        guard(!/https?:\/\/|t\.me\//i.test(name), 'Убери ссылку из названия.');
+        guard(bio.length <= 80, 'Сократи описание до 80 символов.');
+        game.profile = { colony_name: name, profile_bio: bio, profile_completed_at: game.profile.profile_completed_at ?? stamp() };
+        return;
+      }
+      case '/api/game/tutorial/claim': {
+        const step = s.tutorial_step, item = TUTORIAL_STEPS[step];
+        guard(game.profile.profile_completed_at && item && tutorialConditionMet(step, s, game.buildings, game.stats),
+          'Сначала выполни задание.');
+        // Tutorial grants are guaranteed on the server even when storage is full.
+        apply(item.reward, 1, { reward: true });
+        s.tutorial_step++;
+        if (s.tutorial_step >= TUTORIAL_STEPS.length) s.tutorial_completed_at = stamp();
+        return;
+      }
+      case '/api/game/research/start':
+        return startResearch(body.researchKey);
+      case '/api/game/build': {
+        checkCell();
+        checkBuild();
+        guard(!unavailableBuildings.has(type), 'Это здание доступно в полной версии игры.');
+        const cfg = BUILDINGS[type];
+        guard(Object.hasOwn(BUILDINGS, type) && type !== 'hq' && s.hq_level >= cfg.unlockHq
+          && (!cfg.unlockResearch || game.research.completed.includes(cfg.unlockResearch)), 'Это здание пока закрыто.');
+        apply(cfg.baseBuildCost, -1);
+        const buildingId = id('Building-' + type, game.buildings);
+        const seconds = buildTimeSec(type);
+        game.buildings.push({
+          id: buildingId, x, y, type, level: 0, target_level: 1, status: 'building',
+          started_at: stamp(), completes_at: stamp(seconds),
+        });
+        reserve();
+        return { action: 'build', seconds, x, y, buildingId };
+      }
+      case '/api/game/decor/place': {
+        checkCell();
+        const cfg = decorByType(type);
+        guard(cfg && decorRequirements(cfg, s.hq_level, game.research.completed).unlocked, 'Этот декор пока закрыт.');
+        apply({ credits: cfg.credits }, -1);
+        game.decor.push({ type, x, y, id: id('Decor-' + type, game.decor) });
+        reserve();
+        return;
+      }
+      case '/api/game/decor/remove': {
+        const index = game.decor.findIndex(item => item.id === body.decorId);
+        guard(index >= 0);
+        const [item] = game.decor.splice(index, 1);
+        const refund = Math.floor(DECOR_CATALOG[item.type].credits / 2);
+        apply({ credits: refund });
+        return { refund };
+      }
+      case '/api/game/decor/move':
+      case '/api/game/building/move': {
+        checkCell();
+        const item = url.includes('decor') ? game.decor.find(x => x.id === body.decorId) : b;
+        guard(item && (!item.status || item.status === 'active'), 'Сначала дождись завершения стройки.');
+        item.x = x;
+        item.y = y;
+        return;
+      }
+      case '/api/game/foundry/start': {
+        guard(b?.type === 'foundry' && b.status === 'active', 'Дождись готовности литейного цеха.');
+        guard(game.production.unlockedRecipes.includes(body.recipe), 'Сначала изучи этот рецепт.');
+        guard(availableFoundryLinks(b, game.buildings).includes(body.link), 'Проверь соседние здания.');
+        const jobs = game.activeJobs.filter(j => j.building_id === b.id);
+        guard(jobs.length + body.cycles <= foundryQueueCapacity(b.level), 'Уменьши число циклов.');
+        const q = quoteFoundry({ ...body, level: b.level, partsMultiplier: game.production.partsMultiplier });
+        apply({ ore: q.ore, energy: q.energy }, -1);
+        let start = Math.max(now, ...jobs.map(j => Date.parse(j.completes_at)));
+        for (let i = 0; i < body.cycles; i++) {
+          const end = start + 1000 * q.cycleSeconds;
+          game.activeJobs.push({
+            id: 'job-' + (++serial), building_id: b.id, recipe_key: body.recipe, mode: body.mode, link: body.link,
+            started_at: new Date(start).toISOString(), completes_at: new Date(end).toISOString(), parts_reward: q.cycleParts,
+            ore_spent: q.ore / body.cycles, energy_spent: q.energy / body.cycles,
+          });
+          start = end;
+        }
+        game.stats.foundry_jobs_started += body.cycles;
+        reserve();
+        return { buildingId: b.id, jobsStarted: body.cycles, completesAt: new Date(start).toISOString() };
+      }
+      case '/api/game/contracts/complete': {
+        const i = game.contracts.findIndex(item => item.id === body.contractId);
+        guard(i >= 0 && game.contractsInfo.enabled, 'Контракт больше недоступен.');
+        const [item] = game.contracts.splice(i, 1);
+        apply({ [item.resource]: item.amount }, -1);
+        apply({ credits: item.credit_reward });
+        game.stats.contracts_completed++;
+        reserve();
+        return { contractId: item.id, resource: item.resource, amount: item.amount, credits: item.credit_reward };
+      }
+      case '/api/game/building/upgrade': {
+        checkBuild();
+        guard(b?.status === 'active' && b.nextUpgrade, 'Выбери доступное улучшение.');
+        const { level, cost, timeSec } = b.nextUpgrade;
+        apply(cost, -1);
+        Object.assign(b, { status: 'upgrading', target_level: level, started_at: stamp(), completes_at: stamp(timeSec) });
+        reserve();
+        return { buildingId: b.id, targetLevel: level, seconds: timeSec, cost };
+      }
+      default: throw new Error('Это действие доступно в полной версии игры.');
+    }
+  }
+
+  async function api(url, body) {
+    const requestId = url === '/api/game/foundry/start' && body?.requestId;
+    if (requestId && receipts.has(requestId)) return { ...game, ok: true, result: { ...receipts.get(requestId), alreadyStarted: true } };
+    const previous = game;
+    game = structuredClone(previous);
+    let result;
+    try {
+      result = perform(url, body);
+      settle();
+    } catch (error) {
+      game = previous;
+      throw error;
+    }
+    publish();
+    if (requestId) receipts.set(requestId, result);
+    return { ok: true, result, ...game };
+  }
+
+  settle();
+  publish();
+  return { getState: () => game, subscribe(fn) { subscribers.add(fn); return () => subscribers.delete(fn); }, refresh, advance, api };
+}

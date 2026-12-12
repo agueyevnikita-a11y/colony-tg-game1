@@ -69,24 +69,17 @@ export function ColonyWelcome({ colonyName, onNameChange, bio, onBioChange, busy
         {onClose && <button type="button" className="onboardingClose welcomeClose" aria-label="Закрыть приветствие" disabled={locked} onClick={onClose}><GameIcon name="close" size={20} /></button>}
       </div>
       <div className="welcomeContent">
-        <span className="onboardingEyebrow">COLONY · Твой производственный город</span>
-        <h1 id={`${id}-title`}>Твоя колония начинается здесь</h1>
-        <p id={`${id}-intro`} className="welcomeIntro">Решай, что строить и как связать производство. Из небольшой базы вырастет город, который работает даже без тебя.</p>
-        <ol className="welcomeSteps" aria-label="Как развивается колония">
-          <li><span className="welcomeStepIcon"><GameIcon name="build" size={23} /></span><strong>Строй и добывай</strong><span>Шахты дают руду, электростанции — энергию.</span></li>
-          <li><span className="welcomeStepIcon"><GameIcon name="parts" size={23} /></span><strong>Производи детали</strong><span>Плавь ресурсы для новых зданий и улучшений.</span></li>
-          <li><span className="welcomeStepIcon"><GameIcon name="research" size={23} /></span><strong>Развивай город</strong><span>Исследуй технологии и торгуй излишками.</span></li>
-        </ol>
+        <h1 id={`${id}-title`}>Как назовём колонию?</h1>
+        <p id={`${id}-intro`} className="welcomeIntro">Сначала построим литейный цех и выпустим первые детали.</p>
         <form className="welcomeForm" onSubmit={(event) => void submit(event)} noValidate aria-busy={locked}>
-          <label htmlFor={`${id}-name`}>Как назовём колонию?</label>
+          <label className="gameSrOnly" htmlFor={`${id}-name`}>Название колонии</label>
           <input ref={nameRef} id={`${id}-name`} name="colonyName" value={colonyName} maxLength={24} minLength={3} required autoComplete="off" autoCapitalize="sentences"
             placeholder="Например, Новый горизонт" disabled={locked} aria-invalid={visibleError ? true : undefined} aria-describedby={`${id}-name-hint${visibleError ? ` ${id}-error` : ''}`}
             onChange={(event) => { setLocalError(''); onNameChange(event.target.value); }} />
-          <div className="welcomeFieldHint" id={`${id}-name-hint`}><span>3–24 символа. Название можно изменить позже.</span><span aria-label={`${colonyName.length} из 24 символов`}>{colonyName.length}/24</span></div>
-          <details className="welcomeBio"><summary>Добавить описание <span>необязательно</span></summary><label htmlFor={`${id}-bio`}>О чём твоя колония?</label><textarea id={`${id}-bio`} name="bio" value={bio} maxLength={80} rows={2} disabled={locked} placeholder="Например, строим город чистой энергии" onChange={(event) => { setLocalError(''); onBioChange(event.target.value); }} /></details>
+          <div className="welcomeFieldHint" id={`${id}-name-hint`}><span>От 3 символов. Можно переименовать.</span><span aria-label={`${colonyName.length} из 24 символов`}>{colonyName.length}/24</span></div>
+          <details className="welcomeBio"><summary>Добавить описание</summary><label htmlFor={`${id}-bio`}>О чём твоя колония?</label><textarea id={`${id}-bio`} name="bio" value={bio} maxLength={80} rows={2} disabled={locked} placeholder="Например, строим город чистой энергии" onChange={(event) => { setLocalError(''); onBioChange(event.target.value); }} /></details>
           {visibleError && <div className="notice error onboardingFeedback" id={`${id}-error`} role="alert">{visibleError}</div>}
           <button className="action welcomeSubmit" type="submit" disabled={locked}>{locked ? 'Основываем колонию…' : 'Основать колонию'}<GameIcon name="arrow" size={19} /></button>
-          <p className="welcomeAfterword">Дальше проведём тебя через первую стройку, плавку и торговлю.</p>
         </form>
       </div>
     </div>

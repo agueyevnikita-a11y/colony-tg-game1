@@ -94,7 +94,9 @@ const RESOURCE_LABELS: Record<string, string> = {
   ore: 'Руда', energy: 'Энергия', parts: 'Детали', credits: 'Кредиты', crystals: 'Кристаллы', science: 'Наука', stars: 'Telegram Stars',
 };
 
-export function GameAmount({ resource, children, size = 16 }: { resource: string; children: ReactNode; size?: number }) {
+export function GameAmount({ resource, children, size = 16, showLabel = false }: {
+  resource: string; children: ReactNode; size?: number; showLabel?: boolean;
+}) {
   const label = RESOURCE_LABELS[resource] ?? resource;
-  return <span className="gameAmount" title={label}><GameIcon name={resource} size={size} /><span className="gameSrOnly">{label}: </span>{children}</span>;
+  return <span className="gameAmount" title={label}><GameIcon name={resource} size={size} />{showLabel ? <span className="amountLabel">{label}</span> : <span className="gameSrOnly">{label}: </span>}{children}</span>;
 }

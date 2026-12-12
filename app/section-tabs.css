@@ -1,4 +1,4 @@
-.sectionTabs { position:sticky; top:0; z-index:10; min-width:0; max-width:100%; margin:0 0 12px; background:rgba(11,19,27,.96); backdrop-filter:blur(14px); border-bottom:1px solid var(--line); }
+.sectionTabs { position:sticky; top:var(--app-safe-top,0px); z-index:10; min-width:0; max-width:100%; margin:0 0 12px; background:rgba(11,19,27,.96); backdrop-filter:blur(14px); border-bottom:1px solid var(--line); }
 .sectionTabsStrip { display:flex; gap:6px; max-width:100%; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch; padding:5px 3px 7px; scrollbar-width:thin; scrollbar-color:rgba(135,177,184,.35) transparent; scroll-padding-inline:3px; }
 .sectionTabsStrip::-webkit-scrollbar { height:3px; }
 .sectionTabsStrip::-webkit-scrollbar-track { background:transparent; }
@@ -11,17 +11,45 @@
 .sectionTab.isActive .sectionTabBadge { color:#b9efdb; background:rgba(133,221,191,.15); }
 @media(max-width:340px) { .sectionTab { padding-inline:9px; gap:5px; font-size:11px; } }
 @media(prefers-reduced-motion:reduce) { .sectionTabsStrip { scroll-behavior:auto; } }
-.resourceOverview { margin-bottom:10px; border:1px solid var(--line); border-radius:12px; background:rgba(23,40,49,.45); }
-.resourceOverview > summary { display:flex; align-items:center; gap:10px; padding:9px 11px; cursor:pointer; list-style:none; }
+.resourceOverview { margin-bottom:6px; border:1px solid var(--line); border-radius:14px; background:#152832c9; }
+.resourceOverview > summary { display:flex; align-items:center; gap:5px; padding:9px 10px; min-height:44px; cursor:pointer; list-style:none; }
 .resourceOverview > summary::-webkit-details-marker { display:none; }
-.resourceOverview > summary > span:first-child { flex-shrink:0; color:var(--muted); font-size:11px; }
-.resourceOverview > summary > span:last-child { display:flex; flex:1; flex-wrap:wrap; gap:5px 10px; font-size:12px; font-weight:600; }
+.resourceOverview .resourceSummaryTitle { display:none; flex:1; font-weight:650; font-size:13px; padding:3px; }
+.resourceOverview[open] .resourceSummaryTitle { display:block; }
+.resourceOverview[open] .resourceStock { display:none; }
+.resourceStock { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 5px; flex:1; min-width:0; }
+.stockItem { display:flex; align-items:center; gap:6px; min-width:0; }
+.stockItem > svg { flex:none; }
+.stockItem > span:not(.gameSrOnly) { display:grid; line-height:1.25; gap:1px; }
+.stockItem small { color:#aac0ca; font-size:11px; }
+.stockItem b { font-size:13px; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+.stockItem.isFull b { color:#ffda99; }
+@media(min-width:605px) { .resourceStock { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+@media(max-width:370px) {
+  .resourceOverview > summary { padding-inline:8px; }
+  .stockItem { gap:3px; }
+  .stockItem > svg { width:18px; height:18px; }
+  .stockItem small { font-size:10px; }
+  .stockItem b { font-size:12px; }
+}
 .resourceOverview > summary::after { content:''; width:6px; height:6px; flex-shrink:0; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin:0 2px 4px; }
 .resourceOverview[open] > summary::after { transform:rotate(225deg); margin-top:5px; }
 .colonyApp .resourceOverview .colonyResources { padding:0 8px 8px; margin:0; }
-.cityGuideDetails { margin-bottom:12px; }
-.cityGuideDetails > summary { padding:9px 11px; border:1px solid var(--line); border-radius:11px; color:var(--muted); cursor:pointer; font-size:12px; }
-.cityGuideDetails[open] > summary { margin-bottom:8px; }
-.colonyApp .card,.colonyApp #colony-research,.colonyApp [data-section-panel] { scroll-margin-top:68px; }
-.colonyApp [data-section-panel] > div { scroll-margin-top:68px; }
+.colonyApp .card,.colonyApp #colony-research,.colonyApp [data-section-panel],.colonyApp [data-section-panel]>div {
+  scroll-margin-top:calc(72px + var(--app-safe-top,0px));
+}
+.colonyApp [data-section-panel] .sectionTabs { position:static; background:none; backdrop-filter:none; }
 .sectionTabs + [data-section-panel]:focus { outline:none; }
+.colonyApp[data-section="city"] > .sectionTabs .sectionTabsStrip {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px;
+}
+.colonyApp[data-section="city"] > .sectionTabs .sectionTab {
+  min-width:0; position:relative; padding:7px 3px; font-size:12px; gap:5px;
+}
+.colonyApp[data-section="city"] > .sectionTabs .sectionTabBadge {
+  position:absolute; top:1px; right:1px; min-width:15px; height:15px; padding:0 3px; background:#ffdf9a; color:#2c2313;
+}
+@media (max-width:570px) {
+  .colonyApp[data-section="city"] > .sectionTabs .sectionTab { flex-direction:column; gap:3px; padding:5px 1px; font-size:clamp(10px,2.95vw,12px); }
+  .colonyApp[data-section="city"] > .sectionTabs .sectionTabsStrip { gap:4px; padding-inline:0; }
+}

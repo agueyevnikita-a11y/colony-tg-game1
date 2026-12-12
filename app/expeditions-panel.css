@@ -3,11 +3,8 @@
 .xpHeading > div { min-width:0; flex:1; }
 .xpHeading > .buildingArt { width:64px; flex-shrink:0; margin:-7px -4px 0 0; }
 .expeditionsPanel .xpHeading h2 { margin:0; }
-.expeditionsPanel .xpHeading p { margin:6px 0 0; font-size:12px; color:var(--muted); line-height:1.5; }
 .xpSlots { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 10px; margin-bottom:13px; font-size:11px; color:#c2d9e0; }
 .xpSlots small { max-width:250px; font-size:10px; color:var(--muted); line-height:1.5; }
-.expeditionsPanel .xpDevelopmentRole { margin:9px 0 12px; font-size:11px; color:var(--muted); line-height:1.6; }
-.expeditionsPanel .xpRoutePurpose { margin:8px 0; color:#c4ded6; font-size:11px; line-height:1.6; }
 .xpScienceDevelopment { margin:8px 0; padding:0 9px; border:1px solid rgba(131,186,178,.2); border-radius:10px; background:rgba(96,157,150,.04); min-width:0; }
 .xpScienceDevelopment > summary { display:flex; gap:6px; align-items:center; min-height:44px; padding:5px 0; color:#b9dbd5; font-size:11px; line-height:1.5; cursor:pointer; list-style:none; overflow-wrap:anywhere; }
 .xpScienceDevelopment > summary::-webkit-details-marker { display:none; }
@@ -68,11 +65,13 @@
 .xpArtifactTarget .miniButton { display:flex; align-items:center; gap:6px; margin-top:7px; }
 .xpRouteHeading { display:flex; align-items:flex-start; flex-wrap:wrap; justify-content:space-between; gap:5px 9px; }
 .xpRouteHeading h4 { display:flex; align-items:center; gap:6px; margin:0; font-size:13px; line-height:1.4; }.xpRouteHeading > span { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:11px; line-height:1.5; }
-.expeditionsPanel .xpRoute > p { color:var(--muted); font-size:12px; line-height:1.5; margin:8px 0 10px; }
-.xpLaunchCost { font-size:12px; margin-bottom:10px; }.xpRouteRewards { padding:9px; margin:9px 0; border:1px solid rgba(130,177,162,.15); border-radius:10px; background:rgba(114,228,173,.025); }
+.expeditionsPanel .xpRoute > .xpRoutePurpose { color:var(--muted); font-size:12px; line-height:1.5; margin:8px 0 10px; }
+.xpLaunchCost { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; font-size:12px; margin-bottom:10px; }
+.xpLaunchCost .xpMetaLabel { margin-bottom:0; }
+.xpRouteRewards { padding:9px; margin:9px 0; border:1px solid rgba(130,177,162,.15); border-radius:10px; background:rgba(114,228,173,.025); }
 .xpRouteRewards > div { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; font-size:11px; color:#c2ddd0; }.xpRouteRewards small { display:block; margin-top:6px; color:var(--muted); font-size:10px; line-height:1.5; }
 .xpProbabilities { display:flex; flex-wrap:wrap; gap:5px 12px; margin:7px 0 9px; color:var(--muted); font-size:10px; line-height:1.5; }.xpProbabilities > span { display:inline-flex; align-items:center; gap:4px; }
-.xpRouteDetails { margin:4px 0 10px; border-bottom:1px solid var(--line); }
+.xpRouteDetails { margin:7px 0 -7px; border-top:1px solid var(--line); }
 .xpRouteDetails > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; cursor:pointer; color:#b9cfe7; font-size:11px; line-height:1.5; list-style:none; }
 .xpRouteDetails > summary::-webkit-details-marker { display:none; }
 .xpRouteDetails > summary .gameIcon { flex-shrink:0; transform:rotate(90deg); }

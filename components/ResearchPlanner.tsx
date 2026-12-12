@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { BuildingArt } from '@/components/BuildingArt';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { SectionTabs } from '@/components/SectionTabs';
 import type { ResearchConfig } from '@/lib/game/research';
 import { buildResearchPlan, researchBlocker } from '@/lib/game/research-plan';
-import { researchRouteOutcome } from '@/lib/game/research-outcome';
+import { BUILDINGS } from '@/lib/game/config';
 import { scienceSupplyComparison, type ScienceSupplyStage } from '@/lib/game/research-supply';
 import { durationText as duration } from '@/lib/game/format';
 import '@/app/research-plan.css';
@@ -31,33 +31,41 @@ type Props = {
   onUpgradeLab: () => void;
   onProduction: () => void;
   onRefresh: () => void;
-  onExpeditions?: () => void;
+  onContracts?: () => void;
+  onCurrentResearch: () => void;
+  renderStart: (key: string) => ReactNode;
+  renderFeedback: (key: string) => ReactNode;
+  completedAction: (item: ResearchConfig) => { label: string; run: () => void; reason?: string } | null;
   scienceSupply?: ScienceSupplyStage | null;
   onScienceSupply?: (projectKey: string) => void;
 };
 
 const GOAL_GROUPS = [
-  { key: 'resources', name: 'Добыча', icon: 'ore' },
+  { key: 'resources', name: 'Ресурсы', icon: 'ore' },
   { key: 'production', name: 'Производство', icon: 'parts' },
-  { key: 'infrastructure', name: 'Город и связи', icon: 'city' },
   { key: 'exploration', name: 'Экспедиции', icon: 'rocket' },
+  { key: 'infrastructure', name: 'Колония', icon: 'city' },
 ] as const;
 type GoalGroup = typeof GOAL_GROUPS[number]['key'];
-const GOALS = [
-  { key: 'deep_drilling', name: 'Глубинная шахта', building: 'deep_mine', group: 'resources' },
-  { key: 'photovoltaic_arrays', name: 'Солнечный массив', building: 'solar_array', group: 'resources' },
-  { key: 'precision_casting', name: 'Точное литьё', icon: 'parts', group: 'production' },
-  { key: 'thermal_recovery', name: 'Больше деталей за цикл', icon: 'foundry', group: 'production' },
-  { key: 'industrial_casting', name: 'Поточное литьё', icon: 'parts', group: 'production' },
-  { key: 'compact_storage', name: 'Больше места на складе', icon: 'building', group: 'production' },
-  { key: 'archive_network', name: 'Дольше копить ресурсы', icon: 'clock', group: 'production' },
-  { key: 'trade_network', name: 'Рынок игроков', icon: 'market', group: 'infrastructure' },
-  { key: 'urban_ecology', name: 'Гидропонный модуль', icon: 'flowerbed', group: 'infrastructure' },
-  { key: 'public_spaces', name: 'Комфорт лунной базы', icon: 'comfort', group: 'infrastructure' },
-  { key: 'expedition_protocols', name: 'Первые экспедиции', building: 'expedition_center', group: 'exploration' },
-  { key: 'autonomous_drones', name: 'Больше экспедиций', icon: 'rocket', group: 'exploration' },
-  { key: 'deep_space_protocol', name: 'Дальний сигнал', icon: 'signal', group: 'exploration' },
-] as const;
+
+// Prefer the player's objective to a technology name. New technologies remain selectable by default.
+const GOAL_TITLES: Partial<Record<ResearchConfig['key'], string>> = {
+  extraction_ai: 'Больше руды',
+  solar_lattice: 'Больше энергии',
+  deep_drilling: 'Глубинная шахта',
+  photovoltaic_arrays: 'Солнечный массив',
+  thermal_recovery: 'Больше деталей за цикл',
+  compact_storage: 'Больше места на складе',
+  archive_network: 'Дольше копить ресурсы',
+  trade_network: 'Рынок игроков',
+  urban_ecology: 'Гидропонный модуль',
+  public_spaces: 'Комфорт колонии',
+  expedition_protocols: 'Первые экспедиции',
+  deep_navigation: 'Орбитальные руины',
+  signal_analysis: 'Больше науки за вылет',
+  autonomous_drones: 'Ещё один слот вылетов',
+  deep_space_protocol: 'Дальний сигнал',
+};
 
 function number(value: number) { return value.toLocaleString('ru-RU', { maximumFractionDigits: 1 }); }
 function iconFor(item: ResearchConfig) {
@@ -75,7 +83,8 @@ export function ResearchPlanner(props: Props) {
   const id = useId();
   const [now, setNow] = useState(() => Date.now());
   const [choicesOpen, setChoicesOpen] = useState(false);
-  const [goalGroup, setGoalGroup] = useState<GoalGroup>('resources');
+  const targetGroup = props.catalog.find(item => item.key === props.targetKey)?.branch;
+  const [goalGroup, setGoalGroup] = useState<GoalGroup>(targetGroup && targetGroup !== 'foundation' ? targetGroup : 'resources');
   const completed = new Set(props.completed);
   const plan = props.targetKey ? buildResearchPlan(props.targetKey, props.catalog, props.completed, props.active?.research_key) : null;
   const next = plan?.next ?? null;
@@ -86,14 +95,14 @@ export function ResearchPlanner(props: Props) {
   const activeEndsAt = props.active ? new Date(props.active.completes_at).getTime() : 0;
   const activeReady = !!props.active && Number.isFinite(activeEndsAt) && activeEndsAt <= now;
   const activeName = props.catalog.find((item) => item.key === props.active?.research_key)?.name ?? 'текущая технология';
-  const goals = GOALS.filter((goal) => goal.group === goalGroup && props.catalog.some((item) => item.key === goal.key));
+  const goals = props.catalog.filter(item => item.branch === goalGroup);
   const foundation = props.catalog.find((item) => item.key === 'basic_theory' && !completed.has(item.key));
-  const routeOutcome = plan && !next ? researchRouteOutcome(plan.target.key) : null;
+  const outcome = plan && !next ? props.completedAction(plan.target) : null;
 
   useEffect(() => {
-    const target = GOALS.find((goal) => goal.key === props.targetKey);
-    if (target) setGoalGroup(target.group);
-  }, [props.targetKey]);
+    if (targetGroup && targetGroup !== 'foundation') setGoalGroup(targetGroup);
+    setChoicesOpen(false);
+  }, [targetGroup, props.targetKey]);
 
   useEffect(() => {
     if (!props.active) return;
@@ -110,7 +119,7 @@ export function ResearchPlanner(props: Props) {
     return <li key={item.key} data-plan-step={item.key} className={`researchPlanStep ${done ? 'isDone' : active ? 'isActive' : isNext ? 'isNext' : 'isLocked'}`}>
       <span className="researchPlanStepNumber" aria-hidden="true">{done ? <GameIcon name="check" size={13} /> : index + 1}</span>
       <div className="researchPlanStepContent">
-        <div className="researchPlanStepTitle"><strong>{item.name}</strong><span>{status}</span></div>
+        <div className="researchPlanStepTitle"><button type="button" disabled={props.busy} onClick={() => props.onResearch(item.key)}>{item.name}<GameIcon name="arrow" size={13} /></button><span>{status}</span></div>
         <p>{item.effectText}</p>
         {!done && !active && <small><GameIcon name="clock" size={12} /> {duration(item.timeSec)} · Центр колонии ур. {item.unlockHq} · Исследовательский центр ур. {item.labLevel}</small>}
       </div>
@@ -126,16 +135,16 @@ export function ResearchPlanner(props: Props) {
     let action = () => props.onResearch(next.key);
     switch (blocker.kind) {
       case 'hq':
-        message = `Для «${next.name}» нужен центр колонии ур. ${next.unlockHq}. Сейчас уровень ${props.hqLevel}.`;
+        message = `Нужен центр колонии ур. ${next.unlockHq} · сейчас ${props.hqLevel}.`;
         actionLabel = 'К улучшению центра колонии'; action = props.onUpgradeHq; break;
       case 'lab_missing':
-        message = 'Построй исследовательский центр: он производит науку и позволяет запускать технологии.';
-        actionLabel = 'Показать исследовательский центр'; action = props.onBuildLab; break;
+        message = 'Нужен исследовательский центр.';
+        actionLabel = 'Выбрать место для центра'; action = props.onBuildLab; break;
       case 'lab_busy':
-        message = props.labStatus === 'upgrading' ? 'Исследовательский центр улучшается. Дождись окончания работ.' : 'Исследовательский центр строится. Дождись окончания работ.';
+        message = props.labStatus === 'upgrading' ? 'Исследовательский центр улучшается.' : 'Исследовательский центр строится.';
         actionLabel = 'Проверить готовность центра'; action = props.onRefresh; break;
       case 'lab_level':
-        message = `Для «${next.name}» нужен исследовательский центр уровня ${next.labLevel}. Сейчас уровень ${props.labLevel}.`;
+        message = `Нужен исследовательский центр ур. ${next.labLevel} · сейчас ${props.labLevel}.`;
         actionLabel = 'Показать улучшение центра'; action = props.onUpgradeLab; break;
       case 'prerequisite': {
         const prerequisite = props.catalog.find((item) => item.key === blocker.missingPrereq);
@@ -144,81 +153,103 @@ export function ResearchPlanner(props: Props) {
       }
       case 'researching':
       case 'busy':
-        message = activeReady ? `Время исследования «${activeName}» вышло. Обнови результат, чтобы применить технологию.`
+        message = activeReady ? `«${activeName}» готово к проверке.`
           : `Сейчас исследуется «${activeName}».${Number.isFinite(activeEndsAt) && activeEndsAt > now ? ` Осталось ${duration((activeEndsAt - now) / 1000)}.` : ' Дождись завершения.'}`;
-        actionLabel = activeReady ? 'Обновить результат исследования' : 'Показать текущее исследование';
-        action = activeReady ? props.onRefresh : () => props.onResearch(props.active?.research_key ?? next.key); break;
+        actionLabel = activeReady ? 'Проверить результат' : 'К текущему исследованию';
+        action = activeReady ? props.onRefresh : props.onCurrentResearch;
+        if (!Number.isFinite(activeEndsAt)) {
+          message = 'Уточни срок текущего исследования.';
+          actionLabel = 'Обновить данные'; action = props.onRefresh;
+        }
+        break;
       case 'resources':
-        message = `Для следующего шага «${next.name}» нужно накопить ресурсы.`;
-        actionLabel = 'Показать стоимость исследования'; break;
+        if (blocker.shortages?.science && props.scienceRate <= 0) {
+          actionLabel = 'К исследовательскому центру'; action = props.onUpgradeLab;
+        } else if (blocker.shortages?.science) {
+          actionLabel = 'Обновить запасы'; action = props.onRefresh;
+        }
+        break;
       case 'completed':
-        message = 'Эта технология уже изучена. Обнови план, чтобы увидеть следующий шаг.';
+        message = 'Технология изучена.';
         actionLabel = 'Обновить план'; action = props.onRefresh; break;
       case 'ready':
-        message = `Требования к «${next.name}» выполнены. Открой карточку технологии, проверь стоимость и запусти исследование.`;
-        actionLabel = 'Открыть следующее исследование'; break;
+        break;
     }
     if (props.enabled === false && props.labStatus === 'active' && (blocker.kind === 'ready' || blocker.kind === 'resources')) {
-      message = 'Запуск исследований временно недоступен. Обнови данные колонии; выбранная цель сохранится.';
+      message = 'Исследования временно недоступны.';
       actionLabel = 'Обновить данные';
       action = props.onRefresh;
     }
-    const shortages = blocker.kind === 'resources' ? blocker.shortages ?? {} : {};
+    const buildLab = blocker.kind === 'lab_missing';
+    const shortages = buildLab ? Object.fromEntries(Object.entries(BUILDINGS.research_lab.baseBuildCost).map(([resource, amount]) =>
+      [resource, Math.max(0, Number(amount) - Number(props.resources[resource] ?? 0))]))
+      : blocker.kind === 'resources' ? blocker.shortages ?? {} : {};
+    const canLaunch = blocker.kind === 'ready' && props.enabled !== false;
     const scienceMissing = Number(shortages.science ?? 0);
     const supplyComparison = props.scienceSupply ? scienceSupplyComparison({ currentScience: props.resources.science,
       requiredScience: next.science, rewardScience: props.scienceSupply.science }) : null;
     const scienceWaitHours = props.scienceRate > 0 ? scienceMissing / props.scienceRate : 0;
     const offlineCapHours = props.offlineCapHours;
-    const stepCost = { science: next.science, ...next.cost } as Record<string, number>;
-    return <div className="researchPlanNext" aria-labelledby={`${id}-next`}>
-      <span className="researchPlanEyebrow" id={`${id}-next`}>Ближайшее действие</span>
-      <p>{message}</p>
-      {blocker.kind !== 'researching' && blocker.kind !== 'busy' && blocker.kind !== 'completed' && <div className="researchPlanNextCost"><span>Стоимость этого шага</span><div>{costEntries(stepCost).map(([resource, amount]) => <GameAmount key={resource} resource={resource}>{number(amount)}</GameAmount>)}<span><GameIcon name="clock" size={12} /> {duration(next.timeSec)}</span></div></div>}
+    const stepCost = (buildLab ? BUILDINGS.research_lab.baseBuildCost : { science: next.science, ...next.cost }) as Record<string, number>;
+    return <div className="researchPlanNext" data-step-research={next.key} aria-labelledby={`${id}-next`}>
+      <span className="researchPlanEyebrow" id={`${id}-next`}>{blocker.kind === 'researching' ? 'Текущий шаг' : 'Следующий шаг'} · {plan.completedCount + 1}/{plan.total}</span>
+      <strong className="researchPlanStepName">{next.name}</strong>
+      {canLaunch && next.key !== plan.target.key && <p>{next.effectText}</p>}
+      {message && <p>{message}</p>}
+      {(buildLab || blocker.kind === 'resources' || blocker.kind === 'ready') && <div className="researchPlanNextCost"><span>{buildLab ? 'Стоимость постройки центра' : 'Стоимость запуска'}</span><div>{costEntries(stepCost).map(([resource, amount]) => <GameAmount key={resource} resource={resource}>{number(amount)}</GameAmount>)}{!buildLab && <span><GameIcon name="clock" size={12} /> {duration(next.timeSec)}</span>}</div></div>}
       {costEntries(shortages).length > 0 && <div className="researchPlanShortages"><span>Не хватает:</span>{costEntries(shortages).map(([resource, amount]) => <GameAmount key={resource} resource={resource}>{number(Math.ceil(amount))}</GameAmount>)}</div>}
-      {scienceMissing > 0 && props.scienceRate > 0 && <p className="researchPlanWait">При текущей выработке +{number(props.scienceRate)} науки/ч нехватка науки покроется примерно за {duration(scienceMissing / props.scienceRate * 3600)} накопления. Расчёт без будущих улучшений и расходов.</p>}
-      {Number.isFinite(scienceWaitHours) && typeof offlineCapHours === 'number' && Number.isFinite(offlineCapHours) && offlineCapHours > 0 && scienceWaitHours > offlineCapHours && <p className="researchPlanWait">За одно отсутствие учитывается до {number(offlineCapHours)} ч. накопления науки. Этого недостаточно, чтобы покрыть всю нехватку. После этого срока снова открой колонию, чтобы продолжить накопление.</p>}
-      {scienceMissing > 0 && props.scienceRate <= 0 && <p className="researchPlanWait">Наука пока не производится. Проверь готовность исследовательского центра.</p>}
+      {scienceMissing > 0 && props.scienceRate > 0 && <p className="researchPlanWait">Наука накопится примерно за {duration(scienceWaitHours * 3600)} без новых трат.</p>}
+      {Number.isFinite(scienceWaitHours) && typeof offlineCapHours === 'number' && Number.isFinite(offlineCapHours) && offlineCapHours > 0 && scienceWaitHours > offlineCapHours && <p className="researchPlanWait">Вне игры наука копится до {number(offlineCapHours)} ч. Затем зайди снова.</p>}
+      {scienceMissing > 0 && props.scienceRate <= 0 && <p className="researchPlanWait">Нет притока науки. Проверь исследовательский центр.</p>}
       {scienceMissing > 0 && supplyComparison && props.scienceSupply && props.onScienceSupply && <div className="researchPlanScienceSupply" data-research-science-supply>
-        <strong><GameIcon name="contracts" size={17} />Наука за этап поставки</strong>
+        <strong><GameIcon name="contracts" size={17} />За поставку <GameAmount resource="science">+{number(supplyComparison.rewardScience)}</GameAmount></strong>
         <span>{props.scienceSupply.projectName} · {props.scienceSupply.stageName}</span>
-        <p>Награда этапа: <GameAmount resource="science">{number(supplyComparison.rewardScience)}</GameAmount>. {supplyComparison.afterGap > 0 ? `После её получения останется накопить ${number(supplyComparison.afterGap)} науки для «${next.name}».` : `После её получения науки для «${next.name}» хватит. Остальные требования исследования нужно выполнить отдельно.`}</p>
-        <button type="button" className="miniButton" disabled={props.busy} onClick={() => props.onScienceSupply?.(props.scienceSupply!.projectKey)}>К этапу с научной наградой<GameIcon name="arrow" size={14} /></button>
-        <small>{props.scienceSupply.ready ? 'Ресурсы этапа уже доставлены. Забери его награду отдельной кнопкой.' : 'Сначала доставь ресурсы этапа, затем забери его награду.'} Просмотр проекта бесплатный; исследование запускается отдельно.</small>
+        <p>{supplyComparison.afterGap > 0 ? `После награды останется накопить ${number(supplyComparison.afterGap)} науки.` : 'После награды науки хватит.'}</p>
+        <button type="button" className="miniButton" disabled={props.busy} onClick={() => props.onScienceSupply?.(props.scienceSupply!.projectKey)}>{props.scienceSupply.ready ? 'К награде за поставку' : 'К поставке'}<GameIcon name="arrow" size={14} /></button>
       </div>}
-      <div className="researchPlanActions"><button type="button" className="action secondary" disabled={props.busy} onClick={action}>{actionLabel}<GameIcon name="arrow" size={15} /></button>
+      <div className="researchPlanActions">
+        {canLaunch ? props.renderStart(next.key) : actionLabel && <button type="button" className="action secondary" disabled={props.busy} onClick={action}>{actionLabel}<GameIcon name="arrow" size={15} /></button>}
+        {Number(shortages.credits ?? 0) > 0 && props.onContracts && <button type="button" className="miniButton" disabled={props.busy} onClick={props.onContracts}><GameIcon name="credits" size={14} /> Кредиты за контракты</button>}
         {Number(shortages.parts ?? 0) > 0 && <button type="button" className="miniButton" disabled={props.busy} onClick={props.onProduction}><GameIcon name="parts" size={14} /> К производству деталей</button>}
       </div>
+      {props.renderFeedback(next.key)}
     </div>;
   }
 
   return <section className="researchPlanner" data-research-target={props.targetKey ?? ''} aria-labelledby={`${id}-title`}>
-    <div className="researchPlannerHeading"><div><h3 id={`${id}-title`}><GameIcon name="missions" size={20} /> Цель развития</h3>{!plan && <p>Выбери, что хочешь открыть или усилить.</p>}</div>
-      {props.targetKey && <div className="researchPlannerControls">
-        {plan && <button type="button" className="miniButton researchPlanToggle" disabled={props.busy} aria-expanded={choicesOpen} aria-controls={`${id}-choices`} onClick={() => setChoicesOpen((open) => !open)}>Сменить цель</button>}
-        <button type="button" className="miniButton researchPlanReset" disabled={props.busy} onClick={() => { setChoicesOpen(false); props.onTargetChange(null); }}>Убрать план</button>
-      </div>}
+    <div className="researchPlannerHeading">
+      <h3 id={`${id}-title`}><GameIcon name="missions" size={20} /> Цель развития</h3>
+      <button type="button" className="miniButton researchPlanToggle" disabled={props.busy}
+        aria-expanded={choicesOpen} aria-controls={`${id}-choices`} onClick={() => setChoicesOpen(open => !open)}>
+        {choicesOpen ? 'Свернуть' : plan ? 'Сменить цель' : 'Выбрать цель'}
+      </button>
     </div>
-    <p className="researchPlanSafeHint"><GameIcon name="info" size={13} /> Выбор цели не запускает исследование и не тратит ресурсы.</p>
-    <div id={`${id}-choices`} className="researchPlanChoices" hidden={!!plan && !choicesOpen}>
-      {foundation && <button type="button" className="researchPlanFoundation" data-research-goal="basic_theory" disabled={props.busy} onClick={() => { props.onTargetChange('basic_theory'); setChoicesOpen(false); }}><GameIcon name="research" size={22} /><span><strong>Начни с первой технологии</strong><small>{foundation.name} · открывает путь к остальным исследованиям</small></span><GameIcon name="arrow" size={16} /></button>}
-      <div className="researchPlanGroups"><SectionTabs label="Направление цели" items={GOAL_GROUPS.map(group => ({ key: group.key, label: group.name, icon: group.icon }))} value={goalGroup} onChange={key => setGoalGroup(key as GoalGroup)} /></div>
+    <div id={`${id}-choices`} className="researchPlanChoices" hidden={!choicesOpen}>
+      <p className="researchPlanSafeHint"><GameIcon name="info" size={13} /> Выбор цели бесплатный. Ресурсы списываются при запуске.</p>
+      {foundation && <button type="button" className="researchPlanFoundation" data-research-goal="basic_theory" disabled={props.busy} onClick={() => { props.onTargetChange('basic_theory'); setChoicesOpen(false); }}><GameIcon name="research" size={22} /><span><strong>{foundation.name}</strong><small>Первая технология</small></span><GameIcon name="arrow" size={16} /></button>}
+      <div className="researchPlanGroups"><SectionTabs label="Направление цели" items={GOAL_GROUPS.filter(group => props.catalog.some(tech => tech.branch === group.key)).map(group => ({ key: group.key, label: group.name, icon: group.icon }))} value={goalGroup} onChange={key => setGoalGroup(key as GoalGroup)} /></div>
       <div className="researchPlanGoals" role="group" aria-label="Цели развития">
         {goals.map((goal) => <button type="button" key={goal.key} data-research-goal={goal.key} className={`researchPlanGoal ${props.targetKey === goal.key ? 'isSelected' : ''}`} aria-pressed={props.targetKey === goal.key} disabled={props.busy} onClick={() => { props.onTargetChange(goal.key); setChoicesOpen(false); }}>
-          <span className="researchPlanGoalVisual" aria-hidden="true">{'building' in goal ? <BuildingArt type={goal.building!} /> : <GameIcon name={goal.icon!} size={22} />}</span>
-          <span className="researchPlanGoalLabel">{goal.name}</span>{completed.has(goal.key) ? <small className="researchPlanGoalState"><GameIcon name="check" size={11} /> Изучено</small> : props.active?.research_key === goal.key ? <small className="researchPlanGoalState">Исследуется</small> : props.targetKey === goal.key ? <small className="researchPlanGoalState">Текущая цель</small> : null}
+          <span className="researchPlanGoalVisual" aria-hidden="true">{goal.unlockBuilding ? <BuildingArt type={goal.unlockBuilding} /> : <GameIcon name={iconFor(goal)} size={22} />}</span>
+          <span className="researchPlanGoalLabel">{GOAL_TITLES[goal.key] ?? goal.name}</span>{completed.has(goal.key) ? <small className="researchPlanGoalState"><GameIcon name="check" size={11} /> Изучено</small> : props.active?.research_key === goal.key ? <small className="researchPlanGoalState">Исследуется</small> : props.targetKey === goal.key ? <small className="researchPlanGoalState">Текущая цель</small> : null}
         </button>)}
       </div>
-      <p className="researchPlanSelectionHint">План сохраняется на этом устройстве. Смена цели не сбрасывает изученные технологии.</p>
+      {props.targetKey && <button type="button" className="miniButton researchPlanReset" disabled={props.busy} onClick={() => { setChoicesOpen(false); props.onTargetChange(null); }}>Убрать план</button>}
     </div>
 
-    {!plan ? <div className="researchPlanEmpty"><GameIcon name="arrow" size={18} /><span>{props.targetKey ? 'Эта цель недоступна в текущем дереве. Выбери другую цель.' : 'Например, глубинная шахта увеличит добычу руды с одной клетки.'}</span></div> : <>
-      <div className="researchPlanTarget"><div><span className="researchPlanEyebrow">Твоя цель</span><h3>{plan.target.name}</h3><p>{plan.target.effectText}</p></div>
+    {!plan && props.targetKey && <div className="researchPlanEmpty" role="status">Эта цель недоступна. Выбери другую.</div>}
+    {plan && <>
+      <div className="researchPlanTarget"><div><h3>{plan.target.name}</h3><p>{plan.target.effectText}</p></div>
         {plan.target.unlockBuilding && <BuildingArt type={plan.target.unlockBuilding} />}
       </div>
-      {!next ? <div className="researchPlanComplete" role="status"><strong><GameIcon name="check" size={19} /> Технология открыта</strong><p>{routeOutcome ? `Открыт маршрут «${routeOutcome.routeName}». ${routeOutcome.requirementsText}` : plan.target.unlockBuilding ? 'Теперь можно перейти к её карточке и выбрать постройку нового здания.' : plan.target.unlockRecipe ? 'Теперь можно перейти к её карточке и открыть рецепт в производстве.' : plan.target.unlockFeature ? 'Открой карточку технологии и перейди к новой возможности колонии.' : 'Бонус технологии уже действует в колонии.'}</p><button type="button" className="action secondary" disabled={props.busy} onClick={routeOutcome && props.onExpeditions ? props.onExpeditions : () => props.onResearch(plan.target.key)}>{routeOutcome && props.onExpeditions ? 'К маршрутам' : 'Показать технологию'}<GameIcon name="arrow" size={15} /></button></div>
+      {!next ? <div className="researchPlanComplete" role="status">
+        <strong><GameIcon name="check" size={19} />Технология изучена</strong>
+        {outcome?.reason && <p>{outcome.reason}</p>}
+        {outcome && <button type="button" className="action secondary" disabled={props.busy} onClick={outcome.run}>{outcome.label}<GameIcon name="arrow" size={15} /></button>}
+      </div>
         : <>
           {renderNextAction()}
-          <details className="researchPlanBudget"><summary>Общий бюджет до цели</summary><div>{costEntries(plan.remainingCost).length ? costEntries(plan.remainingCost).map(([resource, amount]) => <GameAmount key={resource} resource={resource}>{number(amount)}</GameAmount>) : <span>Все оставшиеся расходы уже оплачены.</span>}</div><p>Это сумма ещё не запущенных исследований, а не цена одного действия. Постройки и улучшения центров в неё не входят.{plan.activeInPlan ? ' Текущее исследование уже оплачено и повторно не считается.' : ''}</p>{plan.remainingTimeSec > 0 && <p><GameIcon name="clock" size={11} /> Время ещё не запущенных исследований: {duration(plan.remainingTimeSec)}. Без накопления ресурсов и улучшений.</p>}</details>
+          <details className="researchPlanBudget"><summary>Общий бюджет до цели</summary><div>{costEntries(plan.remainingCost).length ? costEntries(plan.remainingCost).map(([resource, amount]) => <GameAmount key={resource} resource={resource}>{number(amount)}</GameAmount>) : <span>Все оставшиеся расходы уже оплачены.</span>}</div><p>Только будущие исследования. Здания и улучшения оплачиваются отдельно.{plan.activeInPlan ? ' Текущий шаг уже оплачен.' : ''}</p>{plan.remainingTimeSec > 0 && <p><GameIcon name="clock" size={11} /> {duration(plan.remainingTimeSec)} на незапущенные исследования, без ожидания ресурсов и улучшений.</p>}</details>
         </>}
       <details className="researchPlanChain"><summary>Цепочка технологий · изучено {plan.completedCount} из {plan.total}</summary><ol>{plan.steps.map(renderStep)}</ol></details>
     </>}

@@ -69,6 +69,7 @@ export function CityGrid(props: {
   productionNetwork?: boolean;
   production?: { jobs?: readonly FoundryJob[]; currentParts: unknown; partsCapacity?: number };
   onFoundryQueue?: (buildingId: string) => void;
+  planningDecorType?: string;
   planningCell?: { x: number; y: number } | null;
   theme?: string;
   weather?: string;
@@ -166,7 +167,8 @@ export function CityGrid(props: {
       const decorCfg = d ? props.decorCatalog?.find((c) => c.type === d.type) : undefined;
       const occupied = !!b || !!d;
       const selected = Boolean((b && b.id === props.selectedId) || (d && d.id === props.selectedDecorId));
-      const chosenCandidate = Boolean(candidate?.available && props.planningCell?.x === x && props.planningCell?.y === y);
+      const chosenCandidate = !occupied && mapPlanning && props.planningCell?.x === x && props.planningCell.y === y &&
+        (planningFoundry ? candidate?.available : Boolean(props.planningType || props.planningDecorType));
       const constructing = b && b.status !== 'active';
       const productionStatus = b && showProduction ? statusById.get(b.id) : undefined;
       const activityStatus = b ? statusById.get(b.id) : undefined;
@@ -190,15 +192,16 @@ export function CityGrid(props: {
           className={`cityCell ${b ? 'occupied' : d ? `decorCell decor-${d.type}` : `empty terrain-${(x * 11 + y * 7) % 9}`} ${selected ? 'selected' : ''} ${constructing ? 'busyCell' : ''} ${links.length ? 'linkPreview' : ''} ${chosenCandidate ? 'cityPlanningCandidate' : ''} ${supplierLinks.length ? `productionSupplier ${supplierLinks[0] === 'ore' ? 'isOreSupplier' : 'isEnergySupplier'}` : ''} ${foundryLinks.length ? 'productionFoundry' : ''}`}
           onClick={() => opensQueue && b ? props.onFoundryQueue?.(b.id) : props.onCell?.(x, y, b, d)}
           disabled={!props.onCell && !opensQueue}
-          aria-pressed={(occupied || planningFoundry) && props.onCell ? selected || chosenCandidate : undefined}
-          aria-label={b ? `${cfg?.name ?? b.type}, уровень ${b.level}${constructing ? b.status === 'upgrading' ? ', улучшение' : ', строительство' : ''}${nodeDescription}${productionHint ? `. ${productionHint}` : ''}${opensQueue ? ' Открыть очередь этого цеха.' : ''}` : d ? `${decorCfg?.name ?? d.type}, клетка ${x + 1}:${y + 1}` : `${chosenCandidate ? 'Выбрано место для цеха' : 'Пустая клетка'} ${x + 1}, ${y + 1}${linkDescription ? `; ${linkDescription}` : ''}`}
+          aria-pressed={(occupied || mapPlanning) && props.onCell ? selected || chosenCandidate : undefined}
+          aria-label={b ? `${cfg?.name ?? b.type}, уровень ${b.level}${constructing ? b.status === 'upgrading' ? ', улучшение' : ', строительство' : ''}${nodeDescription}${productionHint ? `. ${productionHint}` : ''}${opensQueue ? ' Открыть очередь этого цеха.' : ''}` : d ? `${decorCfg?.name ?? d.type}, клетка ${x + 1}:${y + 1}` : `${chosenCandidate ? 'Выбрано место' : 'Пустая клетка'} ${x + 1}, ${y + 1}${!mapPlanning && props.onCell ? '. Выбрать постройку или декор' : ''}${linkDescription ? `; ${linkDescription}` : ''}`}
           data-city-foundry-id={productionStatus ? b?.id : undefined}
           data-production-open-queue={opensQueue || undefined}
           data-city-decor-id={b ? undefined : d?.id}
           title={productionHint || linkDescription || undefined}
           data-connected-road-count={b || d?.type === 'plaza' ? arrivalCount : undefined}
           data-production-node={nodeLinks.length ? nodeLinks.join(' ') : undefined}
-          data-production-candidate={chosenCandidate ? true : undefined}
+          data-placement-preview={chosenCandidate || undefined}
+          data-production-candidate={planningFoundry && chosenCandidate ? true : undefined}
           aria-description={arrivalCount ? 'Настил автоматически соединён с модулем. Это оформление, производство не меняется.' : undefined}
         >
           {b ? <>
@@ -217,7 +220,10 @@ export function CityGrid(props: {
             {d.type !== 'road' && <CityActivity type={d.type} kind="decor" />}
           </>
             : chosenCandidate ? <>
-              <span className="cityPlanningGhost" aria-hidden="true"><BuildingArt type="foundry" className="cityBuildingArt" /></span>
+              <span className="cityPlanningGhost" aria-hidden="true">
+                {props.planningDecorType ? <DecorArt type={props.planningDecorType} className="cityDecorArt" />
+                  : <BuildingArt type={props.planningType ?? 'foundry'} className="cityBuildingArt" />}
+              </span>
               <span className="cityPlanningGhostLabel" aria-hidden="true"><GameIcon name="check" size={11} /></span>
             </> : (props.placementMode || props.decorPlacementMode || props.moveMode) ? <span className="cityPlus" aria-hidden="true" /> : null}
           {nodeLinks.length > 0 && !productionStatus && <span className="cityProductionNode" aria-hidden="true">{nodeLinks.map(resource => <GameIcon key={resource} name={resource} size={14} />)}</span>}
@@ -243,8 +249,7 @@ export function CityGrid(props: {
     </details>}
     {(planningFoundry || showNetwork) && <div className="cityProductionLegend">
       <span><GameIcon name="ore" size={15} />Шахта → цех</span><span><GameIcon name="energy" size={15} />Энергетика → цех</span>
-      <small>{planningFoundry ? 'Значки отмечают выгодные клетки. ' : !currentEdges.length ? 'Доступных связей пока нет. ' : 'Линии показывают доступное соседство. '}
-        Работают соседи по стороне. <strong>Одна связь на новый заказ.</strong></small>
+      <small>{planningFoundry ? 'На клетках со значком цех экономит сырьё.' : !currentEdges.length ? 'Поставь цех вплотную к шахте или электростанции.' : 'Можно выбрать одну связь на заказ.'}</small>
     </div>}
     {(props.badge || props.buildingSkin) && <div className="cityCosmeticFooter">
       {props.badge && <div className="cityCosmeticBadge"><CosmeticBadge id={props.badge} /><span>{props.badge === 'founder_badge' ? 'Основатель' : 'Знак колонии'}</span></div>}

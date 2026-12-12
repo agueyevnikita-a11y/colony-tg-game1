@@ -54,7 +54,7 @@
 .colonyEventNext > .gameIcon { color:#a1bbc9; }
 .colonyEventNext > span { flex:1; min-width:120px; }
 .colonyEventNext .miniButton { font-size:10px; }
-.colonyEventCard p.colonyEventSelectionEmpty,.colonyEventCard .colonyEventSafety { display:block; color:var(--muted); font-size:10px; line-height:1.5; margin:8px 0; }
+.colonyEventCard .colonyEventSafety { display:block; color:var(--muted); font-size:10px; line-height:1.5; margin:8px 0; }
 .colonyEventEmpty > p,.colonyEventCooldown > p { color:var(--muted); font-size:12px; line-height:1.5; }
 @media(min-width:700px) { .colonyEventChoices { grid-template-columns:repeat(3,minmax(0,1fr)); } .colonyEventChoiceHeading > strong { flex-basis:100%; } .colonyEventPreview { display:flex; flex-direction:column; } .colonyEventPreview .colonyEventExchange { width:100%; margin-top:auto; padding-top:8px; } .colonyEventPreviewAction { width:100%; } }
 @media(max-width:340px) { .colonyEventChoice,.colonyEventPreview { padding:10px; } .colonyEventHeading > .buildingArt { width:50px; } .colonyEventExchange { gap:5px; } .colonyEventContext { flex-wrap:wrap; } .colonyEventContext > span { max-width:none; flex:1; min-width:130px; } }

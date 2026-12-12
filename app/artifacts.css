@@ -4,7 +4,6 @@
 .artifactsPanel { min-width:0; }
 .artifactsHeading { display:flex; align-items:flex-start; gap:12px; justify-content:space-between; }
 .artifactsHeading h2 { display:flex; gap:8px; align-items:center; }
-.artifactsHeading p { margin-bottom:12px; }
 .artifactsCounter { display:grid; align-content:center; justify-items:center; min-width:52px; padding:9px 10px; background:#10272f; border:1px solid #416066; border-radius:16px; color:#a8eed8; font-size:26px; font-weight:800; line-height:1.1; }
 .artifactsCounter small { margin-top:4px; color:#a5bdc4; font-size:11px; font-weight:500; }
 .artifactsCollectionGoal { display:flex; align-items:center; gap:10px; margin-top:6px; }
@@ -16,9 +15,8 @@
 .artifactsProgress i { display:block; height:100%; border-radius:20px; background:linear-gradient(90deg,#63c5ba,#a4ead7); }
 .artifactNextFind,.artifactCollectionUnknown { min-width:0; margin:0 0 16px; padding:12px; border:1px solid #426361; border-radius:15px; background:linear-gradient(140deg,#1a3538,#13252f); }
 .artifactNextHeading { display:flex; align-items:center; gap:9px; margin-bottom:10px; }
-.artifactNextHeading > div { min-width:0; }.artifactNextHeading strong,.artifactNextHeading span { display:block; }
-.artifactNextHeading strong,.artifactCollectionUnknown > strong { font-size:14px; line-height:1.5; }.artifactNextHeading span { color:#aec7ce; font-size:11px; line-height:1.6; }
-.artifactNextFind label { display:block; font-size:11px; line-height:1.6; color:#adc6ce; margin-bottom:4px; }
+.artifactCollectionUnknown > strong { font-size:14px; line-height:1.5; }
+.artifactNextFind label { font-size:14px; font-weight:600; color:var(--text); }
 .colonyApp .artifactNextFind select { box-sizing:border-box; display:block; min-width:0; width:100%; max-width:100%; min-height:44px; padding:9px; border:1px solid #45636c; border-radius:10px; background:#10232c; color:#e5f2f7; font:inherit; font-size:13px; }
 .artifactNextRoute { margin:11px 0 0; }.artifactNextRoute > small,.artifactNextRoute > strong { display:block; overflow-wrap:anywhere; }
 .artifactNextRoute > small { color:#a6c6cd; font-size:11px; line-height:1.6; }.artifactNextRoute > strong { font-size:14px; line-height:1.6; }
@@ -28,7 +26,7 @@
 .colonyApp .artifactsPanel .miniButton { min-height:44px; }
 .artifactNextFind > button,.artifactCollectionUnknown > button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-width:0; white-space:normal; text-align:left; line-height:1.5; }
 .artifactNextFind > button > .gameIcon,.artifactCollectionUnknown > button > .gameIcon { flex-shrink:0; }
-.artifactNextSafeHint { display:block; margin-top:7px; font-size:10px; color:#9eb9c2; line-height:1.6; }
+.artifactNextFind > button,.artifactCollectionUnknown > button { margin-top:10px; }
 .artifactNextFind select:focus-visible,.artifactNextFind > button:focus-visible,.artifactCollectionUnknown > button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .artifactsCards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .artifactCard { min-width:0; border:1px solid #334a56; border-radius:17px; padding:10px; background:linear-gradient(150deg,#172e38,#10212b); scroll-margin-top:14px; scroll-margin-bottom:110px; }

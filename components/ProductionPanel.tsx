@@ -10,11 +10,13 @@ import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { supplyProductionPlan } from '@/lib/game/supply-production';
 import { productionSustainability } from '@/lib/game/production-sustainability';
+import { BUILDINGS } from '@/lib/game/config';
+import { buildTimeSec } from '@/lib/game/economy';
 import { durationText as duration } from '@/lib/game/format';
 import '@/app/production.css';
 
 type Props = {
-  buildings: FoundryBuilding[];
+  buildings: (FoundryBuilding & { completes_at?: string | null })[];
   jobs: FoundryJob[];
   resources: Record<string, unknown>;
   partsMultiplier: number;
@@ -38,9 +40,19 @@ type Props = {
   feedback?: ReactNode;
   supplyGoal?: { projectKey: string; name: string; stageName: string; requiredParts: number; ready: boolean; completed: boolean };
   onSupplyProjects?: () => void;
+  onLabGoal?: () => void;
+  goalFocus?: 'research' | 'supplies';
+  onSales?: () => void;
 };
 
 const number = (value: number) => value.toLocaleString('ru-RU');
+const plurals = new Intl.PluralRules('ru');
+const inflect = (value: number, one: string, few: string, many: string) => {
+  const form = plurals.select(value);
+  return form === 'one' ? one : form === 'few' ? few : many;
+};
+const cycleCount = (value: number) => `${value} ${inflect(value, 'цикл', 'цикла', 'циклов')}`;
+const partsLabel = (value: number) => inflect(value, 'деталь', 'детали', 'деталей');
 function finishTime(value: number, now: number) {
   return new Date(value).toLocaleString('ru-RU', {
     ...(new Date(value).toDateString() !== new Date(now).toDateString() ? { day: 'numeric', month: 'short' } : {}),
@@ -51,17 +63,51 @@ const LINK_LABEL: Record<FoundryLink, string> = { none: 'Без связи', ore
 const RECIPE_HINT: Record<FoundryRecipeKey, string> = {
   standard_alloy: 'Универсальный рецепт для повседневной плавки.',
   precision_casting: 'Бережёт руду, но требует больше энергии и времени.',
-  industrial_casting: 'Меньше энергии на деталь, больше руды и предоплаты. Крупная партия занимает одно место в очереди.',
+  industrial_casting: 'Вдвое больше деталей за цикл. Каждый цикл занимает одно место в очереди.',
 };
 const RECIPE_RESEARCH_NAME: Record<string, string> = {
   precision_casting: 'Точное литьё', industrial_casting: 'Поточное литьё',
 };
 
+function BatchPreview({ quote }: { quote: ReturnType<typeof quoteFoundry> }) {
+  return <span className="productionBatchPreview">
+    <GameAmount resource="ore">{number(quote.ore)}</GameAmount> + <GameAmount resource="energy">{number(quote.energy)}</GameAmount>
+    <GameIcon name="arrow" size={15} /><GameAmount resource="parts">{number(quote.parts)}</GameAmount>
+    <span><GameIcon name="clock" size={14} />{duration(quote.seconds)}</span>
+  </span>;
+}
+
+function FirstFoundry({ resources, buildings, onBuild, onRefresh, busy, partsMultiplier }: Props) {
+  const cost = BUILDINGS.foundry.baseBuildCost;
+  const premium = resources.premium === true;
+  const missingMaterials = Object.entries(cost).some(([resource, amount]) => Number(resources[resource] ?? 0) < amount);
+  const constructionFull = buildings.filter(b => b.status === 'building' || b.status === 'upgrading').length >= (premium ? 3 : 2);
+  const firstCycle = quoteFoundry({ level: 1, recipe: 'standard_alloy', mode: 'standard', link: 'none', cycles: 1, partsMultiplier });
+  return <>
+    <div className="productionFirstSteps">
+      <div><strong>Построй литейный цех</strong>
+        <span className="productionBatchPreview">
+          {Object.entries(cost).map(([resource, amount]) => <GameAmount resource={resource} key={resource}>{number(amount)}</GameAmount>)}
+          <span><GameIcon name="clock" size={14} />{duration(buildTimeSec('foundry', 1, premium))}</span>
+        </span>
+        <ResourceShortage cost={cost} resources={resources} />
+      </div>
+      <div><strong>Первая плавка без скидок</strong><BatchPreview quote={firstCycle} /></div>
+    </div>
+    <p className="productionHint">Поставь цех рядом с шахтой или электростанцией, чтобы тратить меньше руды или энергии.</p>
+    {(constructionFull || (missingMaterials && onRefresh)) && <div className="productionStatus">
+      {constructionFull && <p>Очередь строительства заполнена. Дождись окончания одной из работ.</p>}
+      {onRefresh && <button type="button" className="miniButton" disabled={busy} onClick={onRefresh}>{constructionFull ? 'Проверить готовность' : 'Обновить запасы'}</button>}
+    </div>}
+    <button type="button" className="action productionStart" disabled={busy} onClick={onBuild}>Выбрать место для цеха</button>
+  </>;
+}
+
 export function ProductionPanel(props: Props) {
   const panelId = useId();
   const foundries = props.buildings.filter((building) => building.type === 'foundry');
-  const [selectedId, setSelectedId] = useState('');
-  const [recipe, setRecipe] = useState<FoundryRecipeKey>('standard_alloy');
+  const [selectedId, setSelectedId] = useState(props.selectedBuildingId ?? '');
+  const [recipe, setRecipe] = useState<FoundryRecipeKey>(props.selectedRecipe ?? 'standard_alloy');
   const [mode, setMode] = useState<FoundryMode>('standard');
   const [link, setLink] = useState<FoundryLink>('none');
   const [cycles, setCycles] = useState(1);
@@ -72,6 +118,9 @@ export function ProductionPanel(props: Props) {
   const recipePickerRef = useRef<HTMLDetailsElement>(null);
   const recipeSummaryRef = useRef<HTMLElement>(null);
   const queueHeadingRef = useRef<HTMLHeadingElement>(null);
+  const workshopRef = useRef<HTMLDivElement>(null);
+  const orderRef = useRef<HTMLDivElement>(null);
+  const readyRef = useRef<HTMLDivElement>(null);
   const selected = foundries.find((building) => building.id === selectedId)
     ?? foundries.find((building) => building.status === 'active') ?? foundries[0];
   const requestedFoundryId = foundries.find((building) => building.id === props.selectedBuildingId)?.id;
@@ -81,7 +130,7 @@ export function ProductionPanel(props: Props) {
   useEffect(() => {
     if (requestedFoundryId) {
       setSelectedId(requestedFoundryId);
-      if (requestedFoundryId !== selected?.id) setCycles(1);
+      if (requestedFoundryId !== selected?.id) { setCycles(1); setLink('none'); setLocalError(''); }
     }
   }, [requestedFoundryId]);
   useEffect(() => {
@@ -95,7 +144,8 @@ export function ProductionPanel(props: Props) {
     setLocalError('');
     if (selected?.id !== queueFocusId) return;
     const frame = window.requestAnimationFrame(() => {
-      const heading = queueHeadingRef.current;
+      // The refresh that opened this workshop may already have collected its last job.
+      const heading = queueHeadingRef.current ?? workshopRef.current;
       const found = Boolean(heading?.isConnected && heading.dataset.productionQueueBuilding === queueFocusId);
       if (found) {
         heading!.focus({ preventScroll: true });
@@ -114,13 +164,14 @@ export function ProductionPanel(props: Props) {
     setRecipe('standard_alloy'); setMode('standard'); setCycles(1);
     setLink(availableFoundryLinks(foundry, props.buildings).includes(intent.link) ? intent.link : 'none');
     setLocalError('');
-    // Each explicit map choice has a new request, including repeated choices for the same workshop.
-  }, [props.requestedLink?.request]);
+    // The map clears the previous intent before choosing again, so request numbers can repeat.
+  }, [props.requestedLink]);
+  const countdown = props.jobs.length > 0 || Boolean(selected && selected.status !== 'active');
   useEffect(() => {
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), props.jobs.length ? 1000 : 5000);
+    const timer = window.setInterval(() => setNow(Date.now()), countdown ? 1000 : 5000);
     return () => window.clearInterval(timer);
-  }, [props.jobs.length]);
+  }, [countdown]);
 
   const selectedJobs = props.jobs.filter((job) => job.building_id === selected?.id)
     .sort((a, b) => new Date(a.completes_at).getTime() - new Date(b.completes_at).getTime());
@@ -137,12 +188,16 @@ export function ProductionPanel(props: Props) {
   const quote = quoteFoundry({ level: selectedLevel, recipe: effectiveRecipe, mode, link: effectiveLink, cycles: effectiveCycles, partsMultiplier: props.partsMultiplier });
   const sustainability = productionSustainability({ cycleCost: { ore: quote.ore / effectiveCycles, energy: quote.energy / effectiveCycles },
     cycleSeconds: quote.cycleSeconds, resourceRates: props.resourceRates });
-  const insufficient = Number(props.resources.ore ?? 0) < quote.ore || Number(props.resources.energy ?? 0) < quote.energy;
+  const ore = Number(props.resources.ore ?? 0);
+  const energy = Number(props.resources.energy ?? 0);
+  const insufficient = ore < quote.ore || energy < quote.energy;
   const queueEnd = Math.max(now, ...selectedJobs.map((job) => new Date(job.completes_at).getTime()));
   const batchEnd = queueEnd + quote.seconds * 1000;
   const isActive = selected?.status === 'active';
+  const constructionEnd = Date.parse(selected?.completes_at ?? '');
   const locked = props.busy || submitting;
   const readyJobs = selectedJobs.filter((job) => new Date(job.completes_at).getTime() <= now);
+  const nextJob = selectedJobs[readyJobs.length];
   const queueOverview = foundryQueueOverview({ buildings: props.buildings, jobs: props.jobs, now,
     currentParts: props.resources.parts, partsCapacity: props.partsCapacity });
   const selectedQueue = queueOverview.workshops.find(workshop => workshop.id === selected?.id);
@@ -162,13 +217,41 @@ export function ProductionPanel(props: Props) {
   const canOpenSupplyForStorage = queueOverview.collectableCount !== null && queueOverview.collectableCount < queueOverview.readyCount
     && props.onSupplyProjects && props.supplyGoal && !props.supplyGoal.ready && !props.supplyGoal.completed
     && props.supplyGoal.requiredParts > 0 && Number(props.resources.parts ?? 0) > 0;
-  const singleCycleOversized = storage && quote.cycleParts > storage.capacity;
-  const storageWillOverflow = storage !== null && storage.storedParts
-    + props.jobs.reduce((sum, job) => sum + Number(job.parts_reward), 0) + quote.parts > storage.capacity;
-  const supplyPlan = props.supplyGoal ? supplyProductionPlan({ requiredParts: props.supplyGoal.requiredParts,
+  const singleCycleOversized = !!storage && quote.cycleParts > storage.capacity;
+  const queuedParts = props.jobs.reduce((sum, job) => sum + Number(job.parts_reward), 0);
+  const storageShortfall = storage ? Math.max(0, storage.storedParts + queuedParts + quote.parts - storage.capacity) : 0;
+  // Keep the map's selected goal when a logistics project is also available.
+  const supplyGoal = props.onLabGoal && props.goalFocus === 'research' ? undefined : props.supplyGoal;
+  const labCost = !supplyGoal && props.onLabGoal ? BUILDINGS.research_lab.baseBuildCost : null;
+  const goalParts = supplyGoal?.requiredParts ?? labCost?.parts;
+  const supplyPlan = goalParts !== undefined ? supplyProductionPlan({ requiredParts: goalParts,
     currentParts: Math.max(0, Math.floor(Number(props.resources.parts ?? 0))),
-    queuedParts: props.jobs.reduce((sum, job) => sum + Number(job.parts_reward), 0),
-    cycleParts: quote.cycleParts, freeSlots }) : null;
+    queuedParts, cycleParts: quote.cycleParts, freeSlots }) : null;
+
+  const labOreGap = labCost && supplyPlan
+    ? Math.max(0, (labCost.ore ?? 0) + supplyPlan.suggestedCycles * (quote.ore / effectiveCycles) - ore) : 0;
+
+  // Keep the recipe if possible, then maximize cycles without combining two supplier links.
+  function affordableBatch() {
+    const recipes = [selectedRecipe, ...FOUNDRY_RECIPES.filter(item => item !== selectedRecipe && recipeUnlocked(item.id))];
+    for (const candidate of recipes) {
+      let best = null;
+      for (const nextMode of new Set<FoundryMode>([mode, 'standard', 'economy'])) {
+        for (const nextLink of new Set([effectiveLink, ...links])) {
+          const settings = { level: selectedLevel, recipe: candidate.id, mode: nextMode, link: nextLink, partsMultiplier: props.partsMultiplier };
+          const unit = quoteFoundry({ ...settings, cycles: 1 });
+          if (storage && unit.cycleParts > storage.capacity) continue;
+          const count = Math.min(effectiveCycles, Math.floor(ore / unit.ore), Math.floor(energy / unit.energy));
+          if (!Number.isInteger(count) || count < 1 || (best && best.count >= count)) continue;
+          best = { recipe: candidate, mode: nextMode, link: nextLink, count, quote: quoteFoundry({ ...settings, cycles: count }) };
+          if (count === effectiveCycles) return best;
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  const alternative = isActive && freeSlots && (insufficient || singleCycleOversized) ? affordableBatch() : null;
 
   function clearFeedback() { setLocalError(''); props.onChangeSelection?.(); }
   function selectWorkshop(id: string) {
@@ -179,14 +262,19 @@ export function ProductionPanel(props: Props) {
     queueHeadingRef.current?.focus({ preventScroll: true });
     queueHeadingRef.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
+  function focusOrder() {
+    orderRef.current?.focus({ preventScroll: true });
+    orderRef.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
 
   async function start() {
-    if (!selected || !isActive || locked || submittingRef.current || insufficient || !freeSlots) return;
+    if (!selected || !isActive || locked || submittingRef.current || insufficient || singleCycleOversized || !freeSlots) return;
     submittingRef.current = true;
     setSubmitting(true);
     setLocalError('');
     try {
-      await props.onStart({ buildingId: selected.id, recipe: effectiveRecipe, mode, link: effectiveLink, cycles: effectiveCycles });
+      const accepted = await props.onStart({ buildingId: selected.id, recipe: effectiveRecipe, mode, link: effectiveLink, cycles: effectiveCycles });
+      if (accepted) setCycles(1);
     } catch (error) {
       setLocalError(error instanceof Error ? error.message : 'Не удалось запустить плавку. Попробуй ещё раз.');
     } finally {
@@ -197,88 +285,94 @@ export function ProductionPanel(props: Props) {
 
   return <section className="card productionPanel" aria-labelledby={`${panelId}-title`}>
     <div className="cardTitleRow">
-      <div><h2 id={`${panelId}-title`}><GameIcon name="foundry" size={22} /> Производство</h2><p>Превращай руду и энергию в детали.</p></div>
-      {foundries.length > 0 && <span className="productionBadge">{foundries.length} {foundries.length === 1 ? 'цех' : foundries.length < 5 ? 'цеха' : 'цехов'}</span>}
+      <h2 id={`${panelId}-title`}><GameIcon name="foundry" size={22} /> Производство</h2>
+      {foundries.length > 1 && <span className="productionBadge">{foundries.length} {inflect(foundries.length, 'цех', 'цеха', 'цехов')}</span>}
     </div>
-    <MechanicGuide steps={[
-      'Выбери работающий цех и рецепт. Смена рецепта, режима, связи и числа циклов только пересчитывает партию — ресурсы пока не тратятся.',
-      'Проверь стоимость и нажми «Запустить» или «Добавить в очередь». Вся руда и энергия списываются сразу; каждый цикл занимает одно место и выполняется по порядку, даже когда игра закрыта.',
-      'Готовые циклы выдаются целиком при обновлении игры. Если для цикла не хватает места на складе деталей, он остаётся в цехе до освобождения места.',
-    ]} />
-
-    {props.supplyGoal && supplyPlan && <div className="productionSupplyGoal" data-production-supply-goal>
-      <div className="productionSupplyHeading"><GameIcon name="target" size={20} /><div><strong>{props.supplyGoal.name}</strong><small>{props.supplyGoal.stageName}</small></div>{props.onSupplyProjects && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>К поставкам</button>}</div>
-      {props.supplyGoal.completed ? <p>Проект завершён. Итоги и полученные награды доступны в поставках.</p>
-        : props.supplyGoal.ready ? <p>Все ресурсы доставлены. Забери награду этапа в проектах снабжения.</p>
-          : supplyPlan.requiredParts === 0 ? <p>Детали этого этапа уже доставлены. Проверь оставшиеся поставки руды и энергии.</p> : <>
-            <div className="productionSupplyNumbers"><span>Для поставки <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
-            {supplyPlan.missingParts === 0 ? <p>{supplyPlan.stockParts >= supplyPlan.requiredParts ? 'Деталей на складе хватит для этой поставки.' : 'После выдачи всех уже оплаченных очередей деталей хватит. Проверь готовность и свободное место на складе.'}</p>
-              : !selected || !isActive ? <p>Расчёт партии станет доступен в работающем литейном цехе.</p>
-                : !freeSlots ? <p>Очередь этого цеха заполнена. Освободи место или выбери другой работающий цех.</p>
-                  : <><button type="button" className="miniButton productionSupplyApply" disabled={locked || supplyPlan.suggestedCycles <= 0} onClick={() => { setCycles(supplyPlan.suggestedCycles); clearFeedback(); }}>Подставить {supplyPlan.suggestedCycles} {supplyPlan.suggestedCycles === 1 ? 'цикл' : supplyPlan.suggestedCycles < 5 ? 'цикла' : 'циклов'} · <GameAmount resource="parts">{number(supplyPlan.batchParts)}</GameAmount></button>
-                    <p>{supplyPlan.remainingAfterBatch > 0 ? `После этой партии останется произвести ${number(supplyPlan.remainingAfterBatch)} деталей. ` : supplyPlan.surplusParts > 0 ? `Излишек ${number(supplyPlan.surplusParts)} деталей останется у тебя. ` : ''}Расчёт учитывает все очереди и выбранный рецепт. Подстановка только меняет число циклов — запуск ниже отдельной кнопкой.</p></>}
+    {supplyPlan && <div className="productionSupplyGoal" data-production-supply-goal={supplyGoal ? true : undefined} data-production-lab-goal={labCost ? true : undefined}>
+      {labCost && <div className="productionSupplyHeading">
+        <GameIcon name="research" size={20} />
+        <div><strong>Исследовательский центр</strong><small>На стройку оставь {labCost.ore} руды и {labCost.credits} кредитов.</small></div>
+        <button type="button" className="miniButton" disabled={locked} onClick={props.onLabGoal}>К цели на карте</button>
+      </div>}
+      {supplyGoal && <div className="productionSupplyHeading"><GameIcon name="target" size={20} /><div><strong>{supplyGoal.name}</strong><small>{supplyGoal.stageName}</small></div>{props.onSupplyProjects && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>К поставкам</button>}</div>}
+      {supplyGoal?.completed ? <p>Проект завершён.</p>
+        : supplyGoal?.ready ? <p>Награда за поставку готова.</p>
+          : supplyPlan.requiredParts === 0 ? <p>Детали доставлены. Проверь руду и энергию.</p> : <>
+            <div className="productionSupplyNumbers"><span>{labCost ? 'Для стройки' : 'Для поставки'} <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
+            {supplyPlan.missingParts === 0 ? <p>{supplyPlan.stockParts >= supplyPlan.requiredParts ? 'Деталей на складе хватает.' : 'Хватит после выдачи всех очередей. Проверь место на складе.'}</p>
+              : !selected || !isActive ? <p>Для расчёта нужен работающий цех.</p>
+                : !freeSlots ? <p>Для новой партии нужно место в очереди.</p>
+                  : <><button type="button" className="miniButton productionSupplyApply" disabled={locked || supplyPlan.suggestedCycles <= 0} onClick={() => { setCycles(supplyPlan.suggestedCycles); clearFeedback(); focusOrder(); }}>Подставить {cycleCount(supplyPlan.suggestedCycles)} · <GameAmount resource="parts">{number(supplyPlan.batchParts)}</GameAmount></button>
+                    {supplyPlan.remainingAfterBatch > 0 ? <p>После партии останется произвести {number(supplyPlan.remainingAfterBatch)} деталей.</p> : supplyPlan.surplusParts > 0 && <p>{labCost ? 'После стройки' : 'Сверх поставки'} останется {number(supplyPlan.surplusParts)} {partsLabel(supplyPlan.surplusParts)}.</p>}</>}
           </>}
+      {labOreGap > 0 && isActive && supplyPlan.suggestedCycles > 0 && <p>На предложенную партию и стройку нужно ещё {number(labOreGap)} руды.
+        {Number(props.resourceRates?.ore) > 0 && <> При текущей добыче это около {duration(labOreGap * 3600 / Number(props.resourceRates?.ore))}</>}</p>}
     </div>}
 
-    {!selected ? <>
-      <p>Построй литейный цех рядом с шахтой или электростанцией, чтобы снизить расход ресурсов.</p>
-      <button type="button" className="action" disabled={locked} onClick={props.onBuild}>Выбрать место для цеха</button>
-    </> : <>
-      <div className="productionWorkshopRow"><label className="productionSelect" htmlFor={`${panelId}-foundry`}>Управление цехом
+    {!selected ? <FirstFoundry {...props} /> : <>
+      <div className="productionWorkshopRow" ref={workshopRef} tabIndex={-1} data-production-queue-building={selectedJobs.length === 0 ? selected.id : undefined}>
+      {foundries.length === 1 ? <div className="productionSingleWorkshop">
+        <strong>Литейный цех</strong>
+        <span>{selected.x + 1}:{selected.y + 1}{selected.level > 0 && ` · ур. ${selected.level}`}</span>
+      </div> : <label className="productionSelect" htmlFor={`${panelId}-foundry`}>Литейный цех
         <select id={`${panelId}-foundry`} value={selected.id} disabled={locked} onChange={(event) => {
           selectWorkshop(event.target.value);
         }}>
           {foundries.map((building) => {
             const workshop = queueOverview.workshops.find(item => item.id === building.id);
             return <option key={building.id} value={building.id}>
-              Цех ({building.x + 1}, {building.y + 1}) · ур. {building.level}{building.status === 'active' ? '' : building.status === 'upgrading' ? ' · улучшается' : ' · строится'} · {workshop?.readyCount ? `готово ${workshop.readyCount}` : `очередь ${workshop?.occupied ?? 0}/${workshop?.capacity ?? 0}`}
+              Цех ({building.x + 1}, {building.y + 1}){building.level > 0 && ` · ур. ${building.level}`}{building.status === 'active' ? '' : building.status === 'upgrading' ? ' · улучшается' : ' · строится'} · {workshop?.readyCount ? `готово ${workshop.readyCount}` : `очередь ${workshop?.occupied ?? 0}/${workshop?.capacity ?? 0}`}
             </option>;
           })}
         </select>
-      </label>
+      </label>}
       {props.onSelectBuilding && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onSelectBuilding?.(selected.id)}><GameIcon name="map" size={14} /> На карте</button>}</div>
 
-      {queueOverview.readyCount > 0 && <div className="productionReadySummary" data-production-ready-summary>
-        <div><GameIcon name="parts" size={21} /><strong>Готовые циклы всех цехов: {queueOverview.readyCount}</strong></div>
-        <p>Ожидают выдачи <GameAmount resource="parts">{number(queueOverview.readyParts)}</GameAmount> деталей. Они уже оплачены.</p>
-        <p>{queueOverview.collectableCount === null ? 'Обновление проверит выдачу во всех цехах. Каждый цикл должен целиком поместиться на склад.'
-          : storage && storage.oversizedCount === queueOverview.readyCount ? 'Каждый готовый цикл больше доступной вместимости деталей. Одного расхода запаса недостаточно: проверь склад и резерв продаж.'
-          : queueOverview.collectableCount === 0 ? 'По текущему складу не помещается ни один готовый цикл. Потрать детали или увеличь доступную вместимость — выпуск останется в цехах.'
-            : queueOverview.collectableCount < queueOverview.readyCount ? `По текущему складу помещается ${queueOverview.collectableCount} из ${queueOverview.readyCount} циклов: ${number(queueOverview.collectableParts ?? 0)} деталей. Остальные останутся в цехах до освобождения места.`
-              : 'По текущему складу помещаются все готовые циклы. Обнови выдачу, чтобы получить детали и освободить очередь.'}</p>
+      {queueOverview.readyCount > 0 && <div ref={readyRef} tabIndex={-1} className="productionReadySummary" data-production-ready-summary>
+        <div><strong>Готово <GameAmount resource="parts">{number(queueOverview.readyParts)}</GameAmount> · {cycleCount(queueOverview.readyCount)}</strong></div>
+        {queueOverview.collectableCount === null ? <p>Проверь, сколько деталей примет склад.</p>
+          : queueOverview.collectableCount === 0 && storage ? <p className="productionBlocked">
+            {storage.nextFit ? <>Для выдачи потрать ещё <GameAmount resource="parts">{number(storage.nextFit.partsToSpend)}</GameAmount> из запаса или расширь склад.</>
+              : <>Лимит склада <GameAmount resource="parts">{number(storage.capacity)}</GameAmount>. Для выдачи нужен лимит от <GameAmount resource="parts">{number(storage.minimumOversizedParts!)}</GameAmount>.</>}
+          </p>
+          : queueOverview.collectableCount < queueOverview.readyCount && <p>На склад поместится {queueOverview.collectableCount} из {queueOverview.readyCount} циклов. Остальные подождут в цехах.</p>}
         <div className="productionReadyActions">
-          {props.onRefresh && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить выдачу всех цехов</button>}
+          {props.onRefresh && queueOverview.collectableCount !== 0 && <button type="button" className="miniButton productionCollect" disabled={locked} onClick={props.onRefresh}>
+            {queueOverview.collectableParts === null ? 'Проверить выдачу' : <>Забрать {foundries.length > 1 ? 'из всех цехов' : 'на склад'} <GameAmount resource="parts">{number(queueOverview.collectableParts)}</GameAmount></>}
+          </button>}
+          {storage && storage.blockedCount > 0 && warehouse && props.onSelectBuilding && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onSelectBuilding?.(warehouse.id)}>Проверить склад<GameIcon name="arrow" size={14} /></button>}
+          {props.onRefresh && queueOverview.collectableCount === 0 && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить запасы</button>}
           {otherReady && <button type="button" className="miniButton" disabled={locked} onClick={() => selectWorkshop(otherReady.id)}>К готовому цеху ({otherReady.x + 1}, {otherReady.y + 1})</button>}
-          {canOpenSupplyForStorage && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>Открыть поставку деталей</button>}
+          {canOpenSupplyForStorage && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>К поставкам деталей</button>}
         </div>
-        {canOpenSupplyForStorage && <p>Переход к поставке не тратит ресурсы. Отправка деталей — отдельной кнопкой в проекте.</p>}
         {storage && storage.blockedCount > 0 && <details className="productionStorageRecovery" data-production-storage-recovery>
-          <summary>Как освободить выдачу<GameIcon name="arrow" size={14} /></summary>
+          <summary>Как освободить место<GameIcon name="arrow" size={14} /></summary>
           <dl><div><dt>Детали на складе</dt><dd>{number(storage.storedParts)}</dd></div><div><dt>Доступный лимит запаса</dt><dd>{number(storage.capacity)}</dd></div><div><dt>Свободно сейчас</dt><dd>{number(storage.freeParts)}</dd></div></dl>
-          {storage.nextFit && <p>{queueOverview.collectableCount! > 0 ? 'После выдачи помещающихся циклов, чтобы получить ещё один готовый цикл, ' : 'Чтобы получить хотя бы один готовый цикл, '}нужно потратить минимум <GameAmount resource="parts">{number(storage.nextFit.partsToSpend)}</GameAmount> из запаса или увеличить доступную вместимость на столько же. Этот цикл выдаёт <GameAmount resource="parts">{number(storage.nextFit.parts)}</GameAmount>.</p>}
-          {storage.oversizedCount > 0 && <p>Циклов больше доступного лимита: {storage.oversizedCount}. Самый маленький из них выдаёт <GameAmount resource="parts">{number(storage.minimumOversizedParts!)}</GameAmount> целиком. Даже пустой склад с нынешним лимитом их не примет; потребуется увеличить доступную вместимость.</p>}
-          <p>Доступный лимит учитывает резерв продаж. Выставить детали на рынок — ещё не освободить место: помогает состоявшаяся продажа, расход деталей или расширение вместимости.</p>
-          {warehouse && props.onSelectBuilding && <button type="button" className="miniButton" onClick={() => props.onSelectBuilding?.(warehouse.id)}>Проверить склад<GameIcon name="arrow" size={14} /></button>}
-          <p>Это проверка нынешнего запаса и готовых циклов всех цехов. Будущие циклы и другие расходы ещё изменят расчёт. Открытие склада ничего не улучшает и не тратит ресурсы.</p>
+          {storage.nextFit && <p>{queueOverview.collectableCount! > 0 ? 'После выдачи для следующего цикла' : 'Для первого подходящего цикла'} на <GameAmount resource="parts">{number(storage.nextFit.parts)}</GameAmount> освободи ещё <GameAmount resource="parts">{number(storage.nextFit.partsToSpend)}</GameAmount>.</p>}
+          {storage.oversizedCount > 0 && <p>Циклов больше лимита · {storage.oversizedCount}. Для самого маленького нужен склад минимум на <GameAmount resource="parts">{number(storage.minimumOversizedParts!)}</GameAmount>.</p>}
+          <p>Склад принимает циклы целиком. Место освобождается, когда ты тратишь детали или покупатель забирает их с рынка. Резерв на продажу входит в лимит.</p>
         </details>}
       </div>}
-      <div className={`productionQueueStatus ${freeSlots === 0 ? 'isFull' : ''}`}>
-        <div><strong>Очередь этого цеха: {selectedJobs.length} / {capacity}</strong><span>{readyJobs.length ? `Готовых циклов: ${readyJobs.length}. Проверь выдачу перед новой партией.` : freeSlots === 0 ? 'Все места заняты оплаченными циклами.' : selectedJobs.length ? `Для новых циклов свободно мест: ${freeSlots}.` : 'Пока пусто. Выбери рецепт и проверь стоимость партии ниже.'}</span></div>
-        {selectedJobs.length > 0 && <button type="button" className="miniButton" disabled={locked} onClick={openQueue}>К очереди</button>}
-      </div>
+      {selectedJobs.length > 0 && <div className={`productionQueueStatus ${freeSlots === 0 ? 'isFull' : ''}`}>
+        <div><strong>{freeSlots ? 'В очереди' : 'Очередь заполнена'} · {selectedJobs.length} / {capacity}</strong>
+          {nextJob && <span>До конца цикла · {duration((Date.parse(nextJob.completes_at) - now) / 1000)}</span>}
+          {!freeSlots && <span>Место появится после выдачи деталей.</span>}
+        </div>
+        {freeSlots > 0 && isActive && <button type="button" className="miniButton" onClick={openQueue}>К очереди</button>}
+      </div>}
       {availableWorkshop && <div className="productionAvailableWorkshop" data-production-workshop-shortcut>
-        <p>{isActive ? 'Эта очередь заполнена. В другом работающем цехе есть свободные места.' : 'Пока в этом цехе идут работы, новую партию можно подготовить в другом.'}</p>
         <button type="button" className="miniButton" disabled={locked} onClick={() => selectWorkshop(availableWorkshop.building.id)}>К свободному цеху ({availableWorkshop.building.x + 1}, {availableWorkshop.building.y + 1}) · {availableWorkshop.queue!.freeSlots} {availableWorkshop.queue!.freeSlots === 1 ? 'место' : availableWorkshop.queue!.freeSlots < 5 ? 'места' : 'мест'}<GameIcon name="arrow" size={14} /></button>
-        <p>Переход только выбирает цех. Запуск партии оплачивается отдельной кнопкой.</p>
       </div>}
 
-      {!isActive && <div className="notice productionStatus" role="status"><p>{selected.status === 'upgrading'
-        ? 'Цех улучшается. Новые плавки станут доступны после улучшения; уже запущенные продолжаются.'
-        : 'Цех строится. После завершения здесь можно будет запустить плавку.'}</p>
-        {props.onRefresh && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить состояние цеха</button>}
+      {!isActive && <div className="notice productionStatus">
+        <strong>{selected.status === 'upgrading' ? 'Цех улучшается' : 'Цех строится'}</strong>
+        {constructionEnd > now ? <span className="productionCountdown"><GameIcon name="clock" size={16} />До готовности цеха · {duration((constructionEnd - now) / 1000)}</span>
+          : <p>{Number.isFinite(constructionEnd) ? 'Время вышло. Проверь готовность цеха.' : 'Новые плавки доступны после окончания работ.'}</p>}
+        {selectedJobs.length > 0 && <p>Текущие плавки продолжаются.</p>}
+        {props.onRefresh && !(constructionEnd > now) && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить готовность</button>}
       </div>}
 
-      {isActive && <>
+      {isActive && freeSlots > 0 && <>
         <fieldset className="productionField" disabled={locked}>
           <legend>Рецепт</legend>
           {props.recipesEnabled === false && <p className="notice productionStatus" role="status">Новые рецепты временно недоступны. Стандартный сплав работает.</p>}
@@ -313,7 +407,6 @@ export function ProductionPanel(props: Props) {
             })}
           </div>
           </details>
-          <p className="productionHint">{selectedRecipe.description}.</p>
         </fieldset>
 
         <details className="productionSettings">
@@ -346,60 +439,63 @@ export function ProductionPanel(props: Props) {
         </fieldset>
         </details>
 
-        {sustainability && <details className="productionSustainability">
-          <summary><GameIcon name="foundry" size={18} /><span><strong>Обеспеченность производства</strong><small>{sustainability.every(row => row.sustainable) ? 'Добыча покрывает расход этого цеха' : 'Сравни добычу города и расход цеха'}</small></span><GameIcon name="arrow" size={14} /></summary>
-          <p>Ориентир для непрерывной работы цеха ({selected.x + 1}, {selected.y + 1}) с выбранными рецептом, режимом и связью. Паузы между партиями нормальны.</p>
-          <div className="productionSupplyComparison">{sustainability.map(row => <div key={row.resource} className="productionSupplyComparisonRow" data-production-supply={row.resource}>
-            <strong><GameIcon name={row.resource} size={17} />{row.resource === 'ore' ? 'Руда' : 'Энергия'}</strong>
-            <span>Расход цеха <GameAmount resource={row.resource}>{row.requiredPerHour.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}/ч</GameAmount></span>
-            <span>Добыча города <GameAmount resource={row.resource}>{row.passivePerHour.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}/ч</GameAmount></span>
-            <small>{row.passivePerHour === 0 ? 'Пассивная добыча этого ресурса сейчас не работает.' : row.sustainable ? 'Доход покрывает этот расход при свободном складе.' : `Добыча покрывает ${Math.floor(row.coverage * 100)}% расхода. При нехватке запаса полезно развивать ${row.resource === 'ore' ? 'шахты' : 'энергетику'}, прежде чем ускорять цех.`}</small>
-          </div>)}</div>
-          <p>Это сравнение темпов при свободном складе, а не срок готовности. Другие расходы города не учтены. Текущие запасы, предоплата партии и уже оплаченная очередь показаны отдельно.</p>
-        </details>}
-
         <div className="productionCycles">
           <div><strong id={`${panelId}-cycles`}>Циклов подряд</strong><span>Свободно в очереди: {freeSlots} из {capacity}</span></div>
           <div className="productionStepper" role="group" aria-labelledby={`${panelId}-cycles`}>
-            <button type="button" aria-label="Уменьшить число циклов" disabled={locked || effectiveCycles <= 1 || !freeSlots} onClick={() => { setCycles(effectiveCycles - 1); clearFeedback(); }}>−</button>
-            <output aria-live="polite" aria-label="Число циклов">{freeSlots ? effectiveCycles : 0}</output>
+            <button type="button" aria-label="Уменьшить число циклов" disabled={locked || effectiveCycles <= 1} onClick={() => { setCycles(effectiveCycles - 1); clearFeedback(); }}>−</button>
+            <output aria-live="polite" aria-label="Число циклов">{effectiveCycles}</output>
             <button type="button" aria-label="Увеличить число циклов" disabled={locked || effectiveCycles >= freeSlots} onClick={() => { setCycles(effectiveCycles + 1); clearFeedback(); }}>+</button>
           </div>
         </div>
 
-        {freeSlots > 0 ? <>
-          <div className="productionOrder">
-          <div className="productionOrderHeading"><strong>Партия · {effectiveCycles} {effectiveCycles === 1 ? 'цикл' : effectiveCycles < 5 ? 'цикла' : 'циклов'}</strong><span>{FOUNDRY_MODES.find((item) => item.id === mode)?.name}</span></div>
+        <div className="productionOrder" ref={orderRef} tabIndex={-1} aria-label="Расчёт партии">
           <div className="productionQuote" aria-live="polite">
-            <div><span>Потратишь сразу</span><strong className="productionIngredients"><GameAmount resource="ore" size={21}>{number(quote.ore)}</GameAmount> <i>+</i> <GameAmount resource="energy" size={21}>{number(quote.energy)}</GameAmount></strong></div>
+            <div><span>Потратишь сразу</span><strong className="productionIngredients">
+              <span><GameAmount resource="ore" size={19}>{number(quote.ore)}</GameAmount> руды</span>
+              <span><GameAmount resource="energy" size={19}>{number(quote.energy)}</GameAmount> энергии</span>
+            </strong></div>
             <span className="productionArrow" aria-hidden="true"><GameIcon name="arrow" size={16} /></span>
-            <div><span>Получишь</span><strong><GameAmount resource="parts" size={25}>{number(quote.parts)}</GameAmount> <small>деталей</small></strong></div>
+            <div><span>Получишь</span><strong><GameAmount resource="parts" size={25}>{number(quote.parts)}</GameAmount> <small>{partsLabel(quote.parts)}</small></strong></div>
           </div>
-          <p className="productionTiming"><GameIcon name="clock" size={16} /><span><strong>{duration(quote.seconds)} работы</strong><small>Плавка закончится примерно в {finishTime(batchEnd, now)}{queueEnd > now ? ' с учётом очереди' : ''}.</small></span></p>
-          </div>
-          {singleCycleOversized ? <div className="productionStorage productionCycleLimit isBlocked" data-production-single-cycle-warning><p>Один цикл выдаёт <GameAmount resource="parts">{number(quote.cycleParts)}</GameAmount>, а доступный лимит запаса — <GameAmount resource="parts">{number(storage.capacity)}</GameAmount>. Даже пустого склада недостаточно. Уменьшение числа циклов не уменьшит выпуск одного цикла.</p><p>Перед запуском проверь склад и резерв продаж. Если оплатить такую партию, готовые циклы будут ждать большей доступной вместимости.</p>{warehouse && props.onSelectBuilding && <button type="button" className="miniButton" onClick={() => props.onSelectBuilding?.(warehouse.id)}>Проверить склад<GameIcon name="arrow" size={14} /></button>}</div>
-            : storageWillOverflow && <p className="productionStorage isBlocked">Без расхода деталей и изменения вместимости весь выпуск из очередей всех цехов и этой партии одновременно не поместится. Готовые циклы выдаются целиком по мере освобождения места — детали не пропадут.</p>}
-          <button type="button" className="action productionStart" disabled={locked || insufficient} onClick={() => void start()}>
-            {submitting ? 'Запускаем…' : selectedJobs.length > 0 ? `Добавить в очередь · ${effectiveCycles} ${effectiveCycles === 1 ? 'цикл' : effectiveCycles < 5 ? 'цикла' : 'циклов'}` : `Запустить · ${effectiveCycles} ${effectiveCycles === 1 ? 'цикл' : effectiveCycles < 5 ? 'цикла' : 'циклов'}`}
-          </button>
-          {props.busy && !submitting && <p className="productionHint" role="status">Дождись завершения текущего действия, чтобы запустить партию.</p>}
-          <div aria-live="polite"><ResourceShortage cost={{ ore: quote.ore, energy: quote.energy }} resources={props.resources} /></div>
-        </> : <div className="notice productionStatus">{readyJobs.length > 0
-          ? 'Очередь заполнена. Обнови выдачу готовых циклов; если им не хватает места, сначала освободи склад деталей.'
-          : 'Очередь заполнена оплаченными циклами. Дождись готовности и выдачи деталей, чтобы добавить новые циклы.'}</div>}
+          <p className="productionTiming"><GameIcon name="clock" size={16} /><span><strong>{duration(quote.seconds)} работы</strong><small>Готовность ≈ {finishTime(batchEnd, now)}{queueEnd > now ? ' с учётом очереди' : ''}</small></span></p>
+        </div>
+        {singleCycleOversized ? <div className="productionStorage productionCycleLimit isBlocked" data-production-single-cycle-warning>
+          <p>За цикл <GameAmount resource="parts">{number(quote.cycleParts)}</GameAmount>, лимит склада <GameAmount resource="parts">{number(storage.capacity)}</GameAmount>. Даже один цикл не поместится.</p>
+          <p>Чтобы запустить плавку, увеличь склад{props.onSales ? ' или освободи резерв в разделе «Мои продажи»' : ''}.</p>
+          {props.onSales && <button type="button" className="miniButton" disabled={locked} onClick={props.onSales}>Мои продажи<GameIcon name="arrow" size={14} /></button>}
+          {warehouse && props.onSelectBuilding && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onSelectBuilding?.(warehouse.id)}>Проверить склад<GameIcon name="arrow" size={14} /></button>}
+        </div> : storageShortfall > 0 && <p className="productionStorage isBlocked">С учётом всех очередей на складе не хватает места на <GameAmount resource="parts">{number(storageShortfall)}</GameAmount> {partsLabel(storageShortfall)}. Лишние циклы подождут в цехах.</p>}
+        {insufficient && <div role="status" className="productionShortage">
+          <ResourceShortage cost={{ ore: quote.ore, energy: quote.energy }} resources={props.resources} />
+          {!alternative && props.onRefresh && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить запасы</button>}
+        </div>}
+        {alternative && <div className="productionAlternative">
+          <strong>Доступно · {cycleCount(alternative.count)}</strong>
+          <small>{alternative.recipe.name} · {FOUNDRY_MODES.find(item => item.id === alternative.mode)?.name} · {LINK_LABEL[alternative.link]}</small>
+          <BatchPreview quote={alternative.quote} />
+          <button type="button" className="miniButton" disabled={locked} onClick={() => {
+            setRecipe(alternative.recipe.id); setMode(alternative.mode); setLink(alternative.link);
+            setCycles(alternative.count); clearFeedback(); focusOrder();
+          }}>Подставить вариант</button>
+        </div>}
+        <button type="button" className="action productionStart" disabled={locked || insufficient || singleCycleOversized} onClick={() => void start()}>
+          {submitting ? 'Запускаем…' : `${selectedJobs.length > 0 ? 'Добавить в очередь' : 'Запустить плавку'} · ${cycleCount(effectiveCycles)}`}
+        </button>
+        {props.busy && !submitting && <p className="productionHint" role="status">Дождись завершения действия.</p>}
       </>}
 
       {props.feedback}
       {localError && <div className="notice error actionFeedback" role="alert">{localError}</div>}
 
-      <div className="productionQueue">
+      {selectedJobs.length > 0 && <div className="productionQueue">
         <div className="productionQueueHeading"><h3 ref={queueHeadingRef} tabIndex={-1} data-production-queue-building={selected?.id}>Очередь этого цеха</h3><span>{selectedJobs.length} / {capacity}</span></div>
-        {selectedJobs.length === 0 ? <p>Пока пусто. Цех ждёт задания.</p> : <>
-          {readyJobs.length > 0 && <p className={`productionStorage ${storageBlocked ? 'isBlocked' : ''}`} role="status">{selectedCyclesOversized
-            ? 'Готовые циклы этого цеха больше доступной вместимости. Проверь склад и резерв продаж: одного расхода запаса недостаточно.' : storageBlocked
-            ? 'Для готового цикла не хватает места на складе. Потрать детали или дождись их продажи — цикл останется в цехе до освобождения места.'
-            : 'Готовые детали поступят на склад при обновлении. Если места не хватит, они останутся в цехе.'}</p>}
-          {readyJobs.length > 0 && props.onRefresh && <button type="button" className="miniButton productionRefresh" disabled={locked} onClick={props.onRefresh}>Обновить выдачу деталей</button>}
+          {storageBlocked && <p className="productionStorage isBlocked" role="status">{selectedCyclesOversized
+            ? 'Даже пустой склад не вместит цикл. Проверь лимит и резерв продаж.'
+            : 'Мало места на складе. Потрать детали или дождись их продажи.'}</p>}
+          {readyJobs.length > 0 && <button type="button" className="miniButton productionRefresh" onClick={() => {
+            readyRef.current?.focus({ preventScroll: true });
+            readyRef.current?.scrollIntoView({ block: 'nearest' });
+          }}>{storageBlocked ? 'К расчёту места на складе' : 'К выдаче деталей'}</button>}
           <ol className="productionJobs">
             {selectedJobs.map((job, index) => {
               const startAt = new Date(job.started_at).getTime();
@@ -409,16 +505,30 @@ export function ProductionPanel(props: Props) {
               const progress = Math.max(0, Math.min(100, (now - startAt) / Math.max(1, endAt - startAt) * 100));
               const jobRecipe = FOUNDRY_RECIPES.find((item) => item.id === job.recipe_key) ?? FOUNDRY_RECIPES[0];
               return <li key={job.id} className={`productionJob ${ready ? 'isReady' : queued ? 'isQueued' : 'isRunning'}`}>
-                <div className="productionJobTop"><strong>{index + 1}. <GameAmount resource="parts">{number(Number(job.parts_reward))}</GameAmount> деталей</strong><span>{ready ? 'Готово' : queued ? 'В очереди' : 'Плавка'}</span></div>
+                <div className="productionJobTop"><strong>{index + 1}. <GameAmount resource="parts">{number(Number(job.parts_reward))}</GameAmount> {partsLabel(Number(job.parts_reward))}</strong><span>{ready ? 'Готово' : queued ? 'В очереди' : 'Плавка'}</span></div>
                 <div className="productionJobRecipe">{jobRecipe.name}</div>
                 <div className="productionJobBottom"><span><GameAmount resource="ore">{number(Number(job.ore_spent))}</GameAmount> · <GameAmount resource="energy">{number(Number(job.energy_spent))}</GameAmount></span><span>{ready ? 'Ожидает выдачи' : queued ? `Старт в ${finishTime(startAt, now)}` : `Ещё ${duration((endAt - now) / 1000)}`}</span></div>
                 {!queued && !ready && <div className="productionProgress" role="progressbar" aria-label={`Плавка ${index + 1}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress)}><i style={{ width: `${progress}%` }} /></div>}
               </li>;
             })}
           </ol>
-          <p className="productionHint">Циклы идут по очереди. Перестановка, смена рецепта и режима не меняют уже оплаченные задания.</p>
-        </>}
-      </div>
+      </div>}
     </>}
+    {isActive && freeSlots > 0 && sustainability && <details className="productionSustainability">
+      <summary><GameIcon name="foundry" size={18} /><span><strong>Добыча и расход в час</strong><small>{sustainability.every(row => row.sustainable) ? 'Добыча покрывает расход этого цеха' : 'Для непрерывной работы нужны запасы'}</small></span><GameIcon name="arrow" size={14} /></summary>
+      <p>Ориентир для непрерывной работы цеха ({selected.x + 1}, {selected.y + 1}) с выбранными рецептом, режимом и связью. Паузы между партиями нормальны.</p>
+      <div className="productionSupplyComparison">{sustainability.map(row => <div key={row.resource} className="productionSupplyComparisonRow" data-production-supply={row.resource}>
+        <strong><GameIcon name={row.resource} size={17} />{row.resource === 'ore' ? 'Руда' : 'Энергия'}</strong>
+        <span>Расход цеха <GameAmount resource={row.resource}>{row.requiredPerHour.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}/ч</GameAmount></span>
+        <span>Добыча города <GameAmount resource={row.resource}>{row.passivePerHour.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}/ч</GameAmount></span>
+        <small>{row.passivePerHour === 0 ? 'Пассивная добыча этого ресурса сейчас не работает.' : row.sustainable ? 'Доход покрывает этот расход при свободном складе.' : `Добыча покрывает ${Math.floor(row.coverage * 100)}% расхода. При нехватке запаса полезно развивать ${row.resource === 'ore' ? 'шахты' : 'энергетику'}, прежде чем ускорять цех.`}</small>
+      </div>)}</div>
+      <p>Это сравнение темпов при свободном складе, а не срок готовности. Другие расходы города не учтены. Текущие запасы, предоплата партии и уже оплаченная очередь показаны отдельно.</p>
+    </details>}
+    <MechanicGuide title="Как работает плавка" steps={[
+      'Выбери рецепт, режим и число циклов. До запуска можно менять настройки бесплатно.',
+      'При запуске вся партия оплачивается сразу. Циклы идут по очереди даже при закрытой игре. Настройки уже оплаченных циклов сохраняются.',
+      'При обновлении игры склад принимает готовые циклы целиком. Если места мало, детали ждут в цехе.',
+    ]} />
   </section>;
 }

@@ -4,10 +4,8 @@
 .seasonPanel .cardTitleRow > div:first-child { min-width:0; }
 .seasonPanel h2 { overflow-wrap:anywhere; }
 .seasonPanel .seasonPoints { min-width:75px; padding-top:2px; font-size:22px; flex-shrink:0; }
-.seasonPanel .seasonPoints span { margin-top:4px; font-size:8px; letter-spacing:.03em; }
+.seasonPanel .seasonPoints span { margin-top:4px; font-size:10px; letter-spacing:.03em; }
 .colonyApp .seasonPanel .seasonDeadline { margin-bottom:8px; font-size:11px; color:var(--muted); }
-.seasonOverview { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:11px; margin:6px 0 10px; }
-.seasonOverview b { color:var(--text); }
 .seasonNext { display:flex; flex-direction:column; gap:5px; padding:12px; border:1px solid rgba(114,228,173,.24); border-radius:13px; background:rgba(114,228,173,.045); }
 .seasonNext > span:first-child { color:var(--muted); font-size:10px; }
 .seasonNext > strong { font-size:14px; line-height:1.45; }
@@ -19,7 +17,11 @@
 .seasonAppearanceReward > .gameIcon { flex-shrink:0; margin-top:2px; }
 .seasonAppearanceReward > span { min-width:0; overflow-wrap:anywhere; }
 .colonyApp .seasonPanel .seasonNextAction { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:44px; max-width:100%; margin-top:3px; white-space:normal; text-align:left; line-height:1.5; }
-.seasonDevelopment { margin-top:10px; border:1px solid var(--line); border-radius:12px; padding:0 11px; min-width:0; }
+.seasonDevelopment { margin-top:3px; border-top:1px solid var(--line); min-width:0; }
+.seasonQuestAction { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:5px; }
+.seasonQuestAction span { flex:1 1 124px; font-size:12px; line-height:1.55; }
+.seasonQuestAction b { color:#b7dcc5; white-space:nowrap; }
+.seasonQuestAction .miniButton { display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:1 1 124px; max-width:100%; font-size:12px; white-space:normal; }
 .seasonDevelopment > summary,.seasonReceiptDetails > summary { display:flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; list-style:none; font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
 .seasonDevelopment > summary::-webkit-details-marker,.seasonReceiptDetails > summary::-webkit-details-marker { display:none; }
 .seasonDevelopment > summary > .gameIcon,.seasonReceiptDetails > summary > .gameIcon { flex-shrink:0; }
@@ -27,18 +29,16 @@
 .seasonDevelopment[open] > summary > .gameIcon:last-child,.seasonReceiptDetails[open] > summary > .gameIcon:last-child { transform:rotate(-90deg); }
 .seasonDevelopment > div { padding-bottom:10px; min-width:0; }
 .colonyApp .seasonDevelopment p,.seasonSourceInfo > p { margin:5px 0 9px; color:var(--muted); font-size:11px; line-height:1.65; overflow-wrap:anywhere; }
-.seasonDevelopment strong { font-size:12px; line-height:1.6; }
-.seasonDevelopment b { color:#b7dcc5; }
 .seasonQuestReward { display:flex; flex-wrap:wrap; gap:5px 9px; align-items:center; }
-.seasonDevelopmentActions { display:flex; flex-wrap:wrap; gap:7px; }
-.colonyApp .seasonPanel .seasonDevelopmentActions .miniButton { min-height:44px; max-width:100%; white-space:normal; line-height:1.5; }
 .seasonDevelopment small { display:block; margin-top:8px; color:var(--muted); font-size:10px; line-height:1.65; }
 .seasonReceiptDetails { width:100%; border-top:1px solid var(--line); }
 .seasonReceiptDetails ul { list-style:none; padding:0; margin:0; }
 .seasonReceiptDetails li { margin:0 0 8px; padding:6px 0; }
 .seasonReceiptDetails li > strong { display:block; margin-bottom:5px; font-size:11px; line-height:1.6; }
 .seasonComplete { display:flex; align-items:center; gap:8px; padding:12px; color:#b7dcc5; font-size:12px; }
-.seasonPanel .seasonBulkClaim { margin-top:10px; font-size:12px; }
+.seasonPanel .seasonBulkClaim { margin-top:6px; font-size:13px; }
+.seasonPanel .seasonBulkClaim,.seasonEntry [data-season-claim] { background:#a0ddc1; color:#10221c; border-color:transparent; }
+.seasonEntry [data-season-claim] { padding-inline:12px; font-size:12px; }
 .seasonFeedback { display:flex; flex-direction:column; gap:7px; margin-top:10px; font-size:12px; overflow-wrap:anywhere; }
 .seasonFeedback.error { align-items:flex-start; }
 .seasonReceipt { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
@@ -46,23 +46,22 @@
 .seasonFilters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:14px 0 9px; }
 .seasonFilters button { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:4px; min-width:0; min-height:44px; border:1px solid var(--line); border-radius:10px; padding:6px 3px; background:var(--panel2); color:var(--muted); font-size:10px; cursor:pointer; }
 .seasonFilters button.active { color:var(--text); background:rgba(114,228,173,.10); border-color:rgba(114,228,173,.38); }
-.seasonFilters button > span { font-size:9px; opacity:.8; }
+.seasonFilters button > span { font-size:11px; font-weight:700; }
+.seasonFilters button:disabled { opacity:.65; cursor:default; }
 .seasonRewardList { display:flex; flex-direction:column; gap:7px; }
 .seasonEntry { display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:8px; padding:10px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.018); }
-.seasonEntry.is-ready { border-color:rgba(114,228,173,.30); }
+.seasonEntry.is-ready { background:rgba(95,197,148,.08); border-color:rgba(128,209,171,.38); }
 .seasonEntry.is-claimed { opacity:.65; }
 .seasonEntryLevel { display:grid; place-items:center; width:28px; height:28px; background:var(--panel2); border-radius:9px; font-size:11px; font-weight:800; }
 .seasonEntry.is-ready .seasonEntryLevel { color:var(--accent); }
 .seasonEntryBody { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .seasonEntryBody > strong { font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
-.seasonEntryBody > small { color:var(--muted); font-size:9px; }
-.seasonEntry .seasonRewardValue { font-size:10px; }
-.seasonEntryStatus { color:var(--muted); font-size:9px; line-height:1.5; }
-.seasonEntry.is-ready .seasonEntryStatus { color:#b7dcc5; }
+.seasonEntryBody > small { color:var(--muted); font-size:11px; }
+.seasonEntry .seasonRewardValue { font-size:12px; }
+.seasonEntryStatus { color:var(--muted); font-size:11px; line-height:1.5; }
 .seasonEntry > .gameIcon { color:var(--muted); }
 .seasonPagination { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; }
 .seasonPagination > span { color:var(--muted); font-size:11px; }
-.colonyApp .seasonFilteredEmpty { margin:7px 0; font-size:12px; line-height:1.55; }
 .seasonPointSources { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 .seasonPointSources > summary { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px; cursor:pointer; }
 .seasonPointSources > summary::after { content:'+'; margin-left:auto; font-size:16px; }
@@ -77,4 +76,4 @@
 .seasonEmptyActions { display:flex; flex-wrap:wrap; gap:8px; }
 .seasonRefresh { margin-bottom:8px; }
 .seasonPanel button:focus-visible,.seasonPanel summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-@media(max-width:360px) { .seasonEntry { gap:6px; padding:9px 7px; grid-template-columns:25px minmax(0,1fr) auto; } .seasonEntryLevel { width:25px; height:25px; } .seasonEntry > .miniButton { padding:7px; font-size:10px; } .seasonPanel .seasonPoints { min-width:64px; font-size:19px; } }
+@media(max-width:360px) { .seasonEntry { gap:6px; padding:9px 7px; grid-template-columns:25px minmax(0,1fr) auto; } .seasonEntryLevel { width:25px; height:25px; } .seasonEntry > .miniButton { padding:7px; } .seasonPanel .seasonPoints { min-width:64px; font-size:19px; } }

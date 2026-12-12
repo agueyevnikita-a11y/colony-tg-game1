@@ -1,8 +1,10 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { BuildingConfig, ResourceCost } from '@/lib/game/config';
+import { HQ_UPGRADES, cityGridSize, type BuildingConfig, type BuildingType, type ResourceCost } from '@/lib/game/config';
+import { constructionQueue, constructionQueueLimit } from '@/lib/game/construction';
+import { buildTimeSec } from '@/lib/game/economy';
 import { BuildingArt } from '@/components/BuildingArt';
 import { CityActionSheet } from '@/components/CityActionSheet';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
@@ -12,7 +14,7 @@ import '@/app/building-catalog.css';
 
 export type BuildingCategory = 'resources' | 'production' | 'development' | 'appearance';
 export type CatalogBuilding = BuildingConfig & {
-  type: string;
+  type: BuildingType;
   unlockedByResearch?: boolean;
   researchRequirementName?: string | null;
 };
@@ -25,34 +27,52 @@ type Props = {
   busy: boolean;
   category: BuildingCategory;
   onCategoryChange: (category: BuildingCategory) => void;
-  onBuild: (type: string, name: string) => void;
+  suggestedLocation?: string;
+  freeCells?: number;
+  onOpenMap?: () => void;
+  onRefresh?: () => void;
+  onProduction?: () => void;
+  onBuild: (type: string) => void;
   onPlanResearch: (key: string) => void;
   onUpgradeHq: () => void;
 };
 
-const CATEGORIES: { key: BuildingCategory; name: string; hint: string; types: string[] }[] = [
-  { key: 'resources', name: 'Добыча', hint: 'Руда, энергия и кредиты поступают автоматически. Выбирай, чего не хватает колонии.', types: ['mine', 'solar', 'deep_mine', 'solar_array', 'habitat'] },
-  { key: 'production', name: 'Цеха', hint: 'Производи детали, храни запасы и доставляй ресурсы для развития колонии.', types: ['foundry', 'warehouse', 'logistics'] },
-  { key: 'development', name: 'Развитие', hint: 'Открывай исследования, торговлю и экспедиции — у каждого здания своя возможность.', types: ['research_lab', 'trade_hub', 'expedition_center'] },
-  { key: 'appearance', name: 'Облик', hint: 'Эти здания развивают облик и рейтинг города. Отдельных производственных бонусов у них пока нет.', types: ['alliance_hub', 'observatory'] },
+const CATEGORIES: { key: BuildingCategory; name: string; types: BuildingType[] }[] = [
+  { key: 'resources', name: 'Добыча', types: ['mine', 'solar', 'deep_mine', 'solar_array', 'habitat'] },
+  { key: 'production', name: 'Цеха', types: ['foundry', 'warehouse', 'logistics'] },
+  { key: 'development', name: 'Развитие', types: ['research_lab', 'trade_hub', 'expedition_center'] },
+  { key: 'appearance', name: 'Облик', types: ['alliance_hub', 'observatory'] },
 ];
 
 const ROLES: Record<string, string> = {
-  mine: 'Добывает руду', solar: 'Даёт энергию', deep_mine: 'Больше руды с клетки',
-  solar_array: 'Больше энергии с клетки', habitat: 'Приносит кредиты',
-  foundry: 'Производит детали', warehouse: 'Вмещает больше ресурсов',
+  foundry: 'Делает детали из руды', warehouse: 'Увеличивает вместимость',
   research_lab: 'Наука и технологии', trade_hub: 'Контракты и рынок', expedition_center: 'Полёты за добычей',
-  logistics: 'Проекты снабжения', alliance_hub: 'Облик и рейтинг', observatory: 'Облик и рейтинг',
+  logistics: 'Проекты снабжения', alliance_hub: 'Повышает рейтинг города', observatory: 'Повышает рейтинг города',
 };
 
 function number(value: number) { return value.toLocaleString('ru-RU', { maximumFractionDigits: 20 }); }
 
+function buildingRole(item: CatalogBuilding) {
+  if (!item.passive) return ROLES[item.type] ?? 'Здание колонии';
+  const units = { ore: 'руды', energy: 'энергии', credits: 'кредитов' };
+  return `${number(item.passive.perHour)} ${units[item.passive.resource]}/ч без бонусов`;
+}
+
+function BuildCost({ cost, resources }: { cost: ResourceCost; resources: Props['resources'] }) {
+  return <span className="buildingCatalogCost">
+    <span className="gameSrOnly">Стоимость</span>
+    {Object.entries(cost).filter(([, amount]) => Number(amount) > 0).map(([resource, amount]) =>
+      <span key={resource} className={Number(resources[resource] ?? 0) < amount ? 'isMissing' : undefined}>
+        <GameAmount resource={resource}>{number(amount)}</GameAmount>
+      </span>)}
+  </span>;
+}
+
 function canAfford(cost: ResourceCost, resources: Record<string, unknown>) {
-  return Object.entries(cost).every(([resource, required]) => Number(resources[resource] ?? 0) >= Number(required));
+  return Object.entries(cost).every(([resource, required]) => !required || Number(resources[resource] ?? 0) >= required);
 }
 
 export function BuildingCatalog(props: Props) {
-  const id = useId();
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const selected = props.catalog.find((item) => item.type === selectedType);
   const category = CATEGORIES.find((item) => item.key === props.category) ?? CATEGORIES[0];
@@ -62,6 +82,18 @@ export function BuildingCatalog(props: Props) {
   const owned = (type: string) => props.buildings.filter((building) => building.type === type).length;
   const hqReady = selected ? props.hqLevel >= selected.unlockHq : false;
   const researchReady = selected?.unlockedByResearch !== false;
+  const premium = props.resources.premium === true;
+  const queue = constructionQueue(props.buildings, premium);
+  const fullMap = props.freeCells !== undefined && props.freeCells <= 0;
+  const gridSize = cityGridSize(props.hqLevel);
+  const nextExpansion = fullMap && Object.keys(HQ_UPGRADES).map(Number).find(level => cityGridSize(level) > gridSize);
+  const canRemoveDecor = fullMap && props.buildings.length < gridSize ** 2;
+  const hqUpgrading = props.buildings.some(item => item.type === 'hq' && item.status === 'upgrading');
+  const canUpgradeHq = Boolean(HQ_UPGRADES[props.hqLevel + 1]) && !hqUpgrading;
+  const affordable = selected && canAfford(selected.baseBuildCost, props.resources);
+  const missingParts = Number(props.resources.parts ?? 0) < (selected?.baseBuildCost.parts ?? 0);
+  const blocked = fullMap || queue.full || !affordable;
+  const queueLabel = `${queue.full ? 'Очередь заполнена' : 'Очередь'} · ${queue.count}/${queue.limit}`;
 
   function closeThen(action: () => void) {
     // Restore the page scroll and focus before a map or research navigation runs.
@@ -70,16 +102,25 @@ export function BuildingCatalog(props: Props) {
   }
 
   function tile(item: CatalogBuilding) {
-    const status = props.hqLevel < item.unlockHq ? `База ур. ${item.unlockHq}`
-      : item.unlockedByResearch === false ? 'Нужна технология'
-      : canAfford(item.baseBuildCost, props.resources) ? 'Хватает ресурсов' : 'Нужны ресурсы';
-    return <button key={item.type} type="button" className="buildingCatalogTile" data-building-type={item.type}
+    const count = owned(item.type);
+    const requirement = props.hqLevel < item.unlockHq ? `База ур. ${item.unlockHq}`
+      : item.unlockedByResearch === false ? 'Нужна технология' : null;
+    const short = !canAfford(item.baseBuildCost, props.resources);
+    const ready = !requirement && !short && !queue.full && !fullMap;
+    return <button key={item.type} type="button" className={`buildingCatalogTile${ready ? ' isReady' : ''}`} data-building-type={item.type}
       aria-haspopup="dialog" onClick={() => setSelectedType(item.type)}>
-      <span className="buildingCatalogTileArt" aria-hidden="true"><BuildingArt type={item.type} /></span>
-      <strong>{item.name}</strong>
-      <span className="buildingCatalogRole">{ROLES[item.type] ?? 'Здание колонии'}</span>
-      <span className="buildingCatalogOwned">В колонии: {owned(item.type)}</span>
-      <span className={`buildingCatalogStatus ${status === 'Хватает ресурсов' ? 'isReady' : ''}`}>{status}</span>
+      <BuildingArt type={item.type} />
+      <span className="buildingCatalogTileInfo">
+        <strong>{item.name}{count > 0 && <span className="buildingCatalogOwned">
+          <span className="gameSrOnly"> В колонии </span><span aria-hidden="true"> ×</span>{count}
+        </span>}</strong>
+        <span className="buildingCatalogRole">{buildingRole(item)}</span>
+        {requirement ? <span className="buildingCatalogStatus"><GameIcon name="lock" size={14} />{requirement}</span> : <>
+          <BuildCost cost={item.baseBuildCost} resources={props.resources} />
+          {short && <span className="buildingCatalogStatus">Не хватает ресурсов</span>}
+        </>}
+      </span>
+      <GameIcon name="arrow" size={16} />
     </button>;
   }
 
@@ -87,62 +128,81 @@ export function BuildingCatalog(props: Props) {
     <div className="buildingCatalogHeading">
       <h2><GameIcon name="build" />Строительство</h2>
       <button type="button" className="buildingCatalogHq" disabled={props.busy} onClick={props.onUpgradeHq}>
-        <GameIcon name="upgrade" size={15} />База ур. {props.hqLevel}
+        <GameIcon name={canUpgradeHq ? 'upgrade' : 'building'} size={15} />
+        {hqUpgrading ? 'База улучшается' : `База ур. ${props.hqLevel}`}<GameIcon name="arrow" size={14} />
       </button>
     </div>
-    <p className="buildingCatalogIntro">Выбери назначение здания. Стоимость и условия откроются по нажатию.</p>
-    <div className="buildingCatalogCategories" role="group" aria-label="Назначение постройки" aria-describedby={`${id}-hint`}>
+    <div className="buildingCatalogCategories" role="group" aria-label="Назначение постройки">
       {CATEGORIES.map((item) => <button type="button" key={item.key}
         className={`buildingCatalogCategory ${category.key === item.key ? 'isSelected' : ''}`} data-building-category={item.key}
         aria-pressed={category.key === item.key} onClick={() => props.onCategoryChange(item.key)}>{item.name}</button>)}
     </div>
-    <p className="buildingCatalogHint" id={`${id}-hint`}>{category.hint}</p>
-    {available.length ? <div className="buildingCatalogGrid">{available.map(tile)}</div>
-      : <p className="buildingCatalogEmpty">{future.length
-        ? `Постройки этого раздела откроются с базы уровня ${Math.min(...future.map((item) => item.unlockHq))}. Посмотри их условия ниже или выбери другое назначение.`
-        : 'В этом разделе пока нет доступных построек.'}</p>}
-    {future.length > 0 && <details className="buildingCatalogFuture" key={category.key} data-building-future>
-      <summary>Позже с развитием базы ({future.length})</summary>
+    <div className="buildingCatalogCapacity" role="status">
+      <span className={queue.full ? 'isFull' : undefined}><GameIcon name="clock" size={15} />{queueLabel}</span>
+      {fullMap ? <span className="isFull">Нет свободных клеток</span>
+        : props.suggestedLocation ? <span>Клетка {props.suggestedLocation}</span>
+        : props.freeCells !== undefined && <span>Свободных клеток · {props.freeCells}</span>}
+    </div>
+    {items.length > 0 ? <div className="buildingCatalogGrid">{(available.length ? available : future).map(tile)}</div>
+      : <p className="buildingCatalogEmpty">В этом разделе пока нет построек.</p>}
+    {available.length > 0 && future.length > 0 && <details className="gameDetails buildingCatalogFuture" key={category.key} data-building-future>
+      <summary>Откроются позже ({future.length})</summary>
       <div className="buildingCatalogGrid">{future.map(tile)}</div>
     </details>}
-    <p className="buildingCatalogQueueHint">Одновременно можно вести 2 стройки, с Premium — 3.</p>
     <CityActionSheet open={Boolean(selected)} title={selected?.name ?? 'Постройка'} eyebrow="Строительство" closeLabel="Закрыть карточку постройки" onClose={() => setSelectedType(null)}>
       {selected && <div className="buildingCatalogDetail" data-building-detail={selected.type}>
         <div className="buildingCatalogDetailHeading">
           <BuildingArt type={selected.type} />
-          <div><h3>{selected.name}</h3><span>В колонии: {owned(selected.type)}</span></div>
+          <div><h3>{selected.name}</h3><span>{buildingRole(selected)}</span></div>
         </div>
-        <p className="buildingCatalogPurpose">{selected.description ?? ROLES[selected.type] ?? 'Постройка для развития колонии.'}</p>
         <dl className="buildingCatalogFacts">
-          <div><dt>Стоимость строительства</dt><dd className="buildingCatalogCost">
-            {Object.entries(selected.baseBuildCost).filter(([, amount]) => Number(amount) > 0).map(([resource, amount]) =>
-              <GameAmount key={resource} resource={resource}>{number(Number(amount))}</GameAmount>)}
-          </dd></div>
-          <div><dt><GameIcon name="clock" size={14} />Базовое время</dt><dd>{duration(selected.baseBuildTimeSec)}</dd></div>
+          <div><dt>Цена</dt><dd><BuildCost cost={selected.baseBuildCost} resources={props.resources} /></dd></div>
+          <div><dt><GameIcon name="clock" size={14} />Время стройки</dt><dd>{duration(buildTimeSec(selected.type, 1, premium))}</dd></div>
         </dl>
-        {(!hqReady || selected.unlockResearch) && <div className="buildingCatalogRequirements">
-          <strong>Условия открытия</strong>
-          <p><GameIcon name={hqReady ? 'check' : 'upgrade'} size={14} />База ур. {selected.unlockHq}{hqReady ? ' — достигнут' : ` · сейчас ур. ${props.hqLevel}`}</p>
-          {selected.unlockResearch && <p><GameIcon name={researchReady ? 'check' : 'research'} size={14} />
-            {researchReady ? 'Изучено: ' : 'Нужна технология: '}«{selected.researchRequirementName ?? selected.unlockResearch}»
+        {(!hqReady || !researchReady) && <div className="buildingCatalogRequirements">
+          {!hqReady && <p><GameIcon name="upgrade" size={14} />Нужна база ур. {selected.unlockHq} · сейчас {props.hqLevel}</p>}
+          {!researchReady && selected.unlockResearch && <p><GameIcon name="research" size={14} />
+            Изучи «{selected.researchRequirementName ?? selected.unlockResearch}»
           </p>}
         </div>}
         <div className="buildingCatalogActions">
           {!hqReady ? <button type="button" className="action" disabled={props.busy} onClick={() => closeThen(props.onUpgradeHq)}>
-            <GameIcon name="upgrade" size={18} />Улучшить базу
+            <GameIcon name="upgrade" size={18} />{hqUpgrading ? 'Ход улучшения базы' : 'К улучшению базы'}
           </button> : !researchReady && selected.unlockResearch ? <button type="button" className="action" disabled={props.busy}
             onClick={() => closeThen(() => props.onPlanResearch(selected.unlockResearch!))}>
-            <GameIcon name="research" size={18} />План открытия
+            <GameIcon name="research" size={18} />План исследования
           </button> : <>
-            <div aria-live="polite"><ResourceShortage cost={selected.baseBuildCost} resources={props.resources} /></div>
-            <button type="button" className="action" disabled={props.busy} onClick={() => closeThen(() => props.onBuild(selected.type, selected.name))}>
-              <GameIcon name="build" size={18} />Выбрать место
+            {blocked && <div className="buildingCatalogBlockers" role="status">
+              {fullMap && <p>Нет свободных клеток. {canRemoveDecor ? 'Можно убрать декор на карте.'
+                : nextExpansion ? `Карта расширится на уровне базы ${nextExpansion}.` : 'Можно улучшать существующие здания.'}</p>}
+              {queue.full && <p>{queueLabel}. Дождись окончания стройки или улучшения.</p>}
+              <ResourceShortage cost={selected.baseBuildCost} resources={props.resources} />
+            </div>}
+            <button type="button" className="action" data-building-place disabled={props.busy || blocked} onClick={() => closeThen(() => props.onBuild(selected.type))}>
+              <GameIcon name="build" size={18} />{props.suggestedLocation ? `К клетке ${props.suggestedLocation}` : 'Выбрать место'}
             </button>
-            <p className="buildingCatalogPaymentHint">{selected.type === 'foundry' ? 'Выбери клетку, сравни связи и подтверди строительство. Ресурсы спишутся по кнопке «Построить здесь».' : 'Ресурсы спишутся только после выбора свободной клетки.'}</p>
+            {nextExpansion && <button type="button" className="action secondary" disabled={props.busy} onClick={() => closeThen(props.onUpgradeHq)}>
+              <GameIcon name="upgrade" size={17} />{hqUpgrading ? 'Ход улучшения базы' : `Расширение карты · база ур. ${nextExpansion}`}
+            </button>}
+            {fullMap && props.onOpenMap && <button type="button" className="action secondary" disabled={props.busy} onClick={() => closeThen(props.onOpenMap!)}>
+              <GameIcon name="city" size={17} />Открыть карту
+            </button>}
+            {!fullMap && missingParts && props.onProduction && <button type="button" className="action secondary" disabled={props.busy} onClick={() => closeThen(props.onProduction!)}>
+              <GameIcon name="parts" size={17} />К производству деталей
+            </button>}
+            {!fullMap && blocked && props.onRefresh && <button type="button" className="miniButton" disabled={props.busy} onClick={props.onRefresh}>
+              <GameIcon name="refresh" size={15} />{queue.full ? 'Проверить очередь' : 'Обновить запасы'}
+            </button>}
+            {!blocked && <p className="buildingCatalogPaymentHint">Ресурсы спишутся после нажатия «Построить здесь».</p>}
           </>}
           {!hqReady && !researchReady && selected.unlockResearch && <button type="button" className="miniButton" disabled={props.busy}
             onClick={() => closeThen(() => props.onPlanResearch(selected.unlockResearch!))}><GameIcon name="research" size={15} />План исследования</button>}
         </div>
+        <details className="gameDetails">
+          <summary>О здании и строительстве</summary>
+          {selected.description && <p>{selected.description}</p>}
+          <p>Одновременно можно строить и улучшать до {constructionQueueLimit(false)} зданий, с Premium — до {constructionQueueLimit(true)}.</p>
+        </details>
       </div>}
     </CityActionSheet>
   </>;

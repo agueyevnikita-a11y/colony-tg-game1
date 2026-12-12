@@ -19,7 +19,8 @@ async function fixture(t) {
     assert.match(path.basename(canonical), /^colony-privacy-retirement-/);
     await fs.rm(canonical, { recursive: true, force: true });
   });
-  const root = path.join(directory, 'backups');
+  // macOS may expose the temporary directory through /var → /private/var.
+  const root = path.join(canonical, 'backups');
   await fs.mkdir(root);
   const names = ['old-a.dump', 'old-b.dump.sha256', 'old-c.dump.partial', 'clean.dump', 'clean.dump.sha256', 'clean.dump.privacy.json', 'unlisted.dump'];
   const files = Object.fromEntries(names.map(name => [name, path.join(root, name)]));
