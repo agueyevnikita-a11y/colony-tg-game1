@@ -42,11 +42,12 @@ type Props = {
   report: ReturnReport;
   onDismiss: () => void;
   onShift?: () => void;
+  onEcho?: () => void;
   onView?: () => void;
   onProduction?: () => void;
 };
 
-export function ShiftReport({ report, onDismiss, onView, onProduction, onShift }: Props) {
+export function ShiftReport({ report, onDismiss, onView, onProduction, onShift, onEcho }: Props) {
   const gains = Object.entries(report.gains).filter(([, value]) => value > 0);
   const title = 'Отчёт смены за ' + elapsed(report.seconds);
   const close = <button type="button" className="shiftDismiss" aria-label="Закрыть отчёт смены" onClick={onDismiss}><GameIcon name="close" size={18} /></button>;
@@ -70,6 +71,9 @@ export function ShiftReport({ report, onDismiss, onView, onProduction, onShift }
       К первой смене<GameIcon name="arrow" size={15} />
     </button>}
     {report.completedResearch.map(key => <p key={key}><GameIcon name="research" size={16} />Изучено · {researchByKey(key)?.name ?? 'Новая технология'}</p>)}
+    {onEcho && <button className="miniButton" type="button" data-report-echo onClick={onEcho}>
+      К записи Лиды<GameIcon name="arrow" size={15} />
+    </button>}
     {report.incomeSeconds < report.seconds && <p className="shiftLimit">За этот перерыв учтено {elapsed(report.incomeSeconds)} Достигнут лимит добычи.</p>}
     {report.blockedParts > 0 && <div className="shiftBlocked">
       <p>На складе не хватило места. В цехах ждут выдачи ещё {report.blockedParts.toLocaleString('ru-RU')} ед. деталей.</p>

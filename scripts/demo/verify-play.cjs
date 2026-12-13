@@ -399,6 +399,9 @@ async function firstShift() {
   assert.equal(find('[data-shift-note]').length, 2);
   assert.match(text(find('[data-shift-finale]')[0]), /Саша.*карандаш.*чай/);
   const supplies = stock();
+  await tap('Стук под настилом', 'button[data-shift-echo]');
+  assert.ok(find('.echoJournal[open]').length, 'The road is optional for the new chapter');
+  assert.deepEqual(stock(), supplies);
   await tap('Синяя линия', 'button[data-shift-line]');
   assert.equal(find('[data-blue-line-section="new"]').length, 3);
   assert.match(text(find('.blueLineQuote')[0]), /3 × 50.*150/);
@@ -426,6 +429,76 @@ async function firstShift() {
   assert.match(text(journal()), /монумент первопроходцев.*Спектральный анализ/);
   await tap('Спектральный анализ', 'button', '.firstShift');
   assert.equal(find('.researchPanel').length, 1);
+  await tap('К записи Лиды', 'button[data-return-echo="card"]');
+  await echoChapter();
+}
+
+async function echoChapter() {
+  const panel = () => find('.echoJournal[open]')[0];
+  const phase = () => panel()?.getAttribute('data-echo-phase');
+  const before = stock();
+  assert.equal(phase(), 'upgrade');
+  assert.match(text(panel()), /центр · ур. 2.*Не хватает.*Детали: 110/);
+  await tap('Проверить', 'button[data-pulse-check]');
+  assert.ok(find('[data-pulse-hint]').length);
+  await tap('Сдвинуть влево');
+  await tap('Сдвинуть влево');
+  await tap('Проверить', 'button[data-pulse-check]');
+  assert.equal(find('[data-pulse-solved]').length, 1);
+  assert.equal(find('[data-pulse-reply]').length, 0);
+  assert.deepEqual(stock(), before);
+
+  async function smelt(cycles) {
+    const current = stock();
+    await tap('Проверить партию в цехе', 'button[data-echo-workshop]');
+    assert.equal(text(find('output[aria-label="Число циклов"]')[0]), String(cycles));
+    assert.deepEqual(stock(), current);
+    await tap(/^Запустить( плавку)? · /);
+    await tap('К плану', 'button', '.productionSupplyHeading');
+    assert.match(text(panel()), /оплаченной очереди/);
+    assert.equal(find('[data-echo-workshop]').length, 0);
+    await tap('+1 ч');
+    assert.equal(stock().Детали, current.Детали + cycles * 35);
+    assert.equal(find('[data-pulse-solved]').length, 1);
+  }
+
+  await smelt(4);
+  for (const [level, nextCycles, parts, credits] of [[2, 6, 130, 960], [3, 5, 210, 1540]]) {
+    const funded = stock();
+    await tap('К улучшению центра', 'button[data-echo-next]');
+    await tap('Улучшить до ур. ' + level);
+    await tap('К записи Лиды', 'button[data-return-echo="lab"]');
+    assert.equal(phase(), 'upgrading');
+    assert.equal(stock().Детали, funded.Детали - parts);
+    assert.equal(stock().Кредиты, funded.Кредиты - credits);
+    assert.equal(find('[data-echo-next]').length, 0);
+    assert.ok(find('[data-echo-parallel]').length);
+    await smelt(nextCycles);
+    assert.equal(phase(), level === 2 ? 'upgrade' : 'research');
+  }
+  const ready = stock();
+  assert.equal(ready.Детали, 205);
+  assert.equal(ready.Кредиты, 6298);
+  await tap('К технологии', 'button[data-echo-next]');
+  await tap('Начать исследование «Спектральный анализ»', 'button', '[data-research-key="signal_analysis"]');
+  await tap('К записи Лиды', 'button[data-return-echo="research"]');
+  assert.equal(phase(), 'analyzing');
+  assert.equal(stock().Кредиты, ready.Кредиты - 4200);
+  assert.equal(stock().Детали, ready.Детали - 180);
+  await tap('+1 ч');
+  assert.equal(phase(), 'analyzing');
+  assert.equal(find('[data-pulse-reply]').length, 0);
+  await tap('+1 ч');
+  assert.equal(phase(), 'complete');
+  assert.match(text(find('[data-pulse-reply]')[0]), /на одно деление раньше/);
+  assert.match(text(find('[data-echo-ending]')[0]), /Запасная/);
+  const finished = stock();
+  await tap('Сравнить заново', 'button', '.echoJournal');
+  assert.equal(find('[data-echo-ending]').length, 0);
+  await tap('Вернуть совмещение', 'button', '.echoJournal');
+  assert.equal(find('[data-echo-ending]').length, 1);
+  assert.deepEqual(stock(), finished);
+  assert.equal(find('[data-echo-next]').length, 0);
 }
 
 async function run() {
@@ -706,8 +779,9 @@ async function run() {
   assert.equal(host.querySelector('.minuteJournal'), null);
   assert.equal(host.querySelector('.addressJournal'), null);
   assert.equal(host.querySelector('.firstShift'), null);
+  assert.equal(host.querySelector('.echoJournal'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, HQ4, overnight comparison, both first shift notes and finale, Blue Line preview, payment and return, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, HQ4, overnight comparison, both first shift notes and finale, Blue Line preview, payment and return, pulse alignment, lab upgrades, spectral analysis and replay, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

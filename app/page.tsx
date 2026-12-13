@@ -31,6 +31,8 @@ import { MinePayback } from '@/components/MinePayback';
 import { minuteStory } from '@/lib/game/minute-story';
 import { FirstShift } from '@/components/FirstShift';
 import { firstShift } from '@/lib/game/first-shift';
+import { EchoJournal, useEchoAlignment } from '@/components/EchoJournal';
+import { echoPlan, parallelEchoGoal } from '@/lib/game/echo-plan';
 import { AddressJournal } from '@/components/AddressJournal';
 import { addressStory } from '@/lib/game/address-story';
 import { useSupplyTarget } from '@/lib/client/use-supply-target';
@@ -195,7 +197,7 @@ export default function Home() {
   const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('contracts');
   const [supplyFocus, setSupplyFocus] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
   const linkRequestId = useRef(0);
-  const [workshopTarget, setWorkshopTarget] = useState<{ owner: string; id: string; contract?: boolean } | null>(null);
+  const [workshopTarget, setWorkshopTarget] = useState<{ owner: string; id: string; contract?: boolean; echo?: boolean } | null>(null);
   const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number; cycles?: number } | null>(null);
   const [requestedProductionQueue, setRequestedProductionQueue] = useState<{ owner: string; buildingId: string; requestId: number } | null>(null);
   const productionQueueVersion = useRef(0);
@@ -211,11 +213,12 @@ export default function Home() {
   const navigationToTop = useRef(false);
   const [guideNavigationVersion, setGuideNavigationVersion] = useState(0);
   const firstShiftRef = useRef<HTMLDetailsElement>(null);
+  const echoRef = useRef<HTMLDetailsElement>(null);
   const shiftPlacement = useRef<{ owner: string; type: string } | null>(null);
   const addressRef = useRef<HTMLDetailsElement>(null);
   const stationRef = useRef<HTMLDetailsElement>(null);
   const journalRef = useRef<HTMLDetailsElement>(null);
-  const guideNavigationPending = useRef<'journal' | 'station' | 'address' | 'firstShift' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
+  const guideNavigationPending = useRef<'journal' | 'station' | 'address' | 'firstShift' | 'echo' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
   const publicCityRef = useRef<HTMLElement>(null);
   const colonyEventsRef = useRef<HTMLDivElement>(null);
   const contractsRef = useRef<HTMLDivElement>(null);
@@ -257,6 +260,8 @@ export default function Home() {
     tab === 'build' && subsections.build === 'expeditions');
   const stationStory = game ? minuteStory(game) : null;
   const chapter = useMemo(() => firstShift(game), [game]);
+  const echo = useMemo(() => chapter?.finale ? echoPlan(game) : null, [chapter, game]);
+  const alignment = useEchoAlignment(echo ? planOwner : '', !!game?.offlineDemo);
   const defaultLine = useMemo(() => game?.tutorial?.completed && !game.limited ? firstBlueLine(game) : null, [game]);
   const lineActive = lineOrigin?.owner === planOwner && tab === 'city' && subsections.city === 'map';
   const hasAddress = stationStory?.complete && !!addressStory(game);
@@ -483,11 +488,11 @@ export default function Home() {
   useEffect(() => {
     const target = guideNavigationPending.current;
     if (inspectorOpen && target === 'map') { guideNavigationPending.current = null; return; }
-    const refs = { firstShift: firstShiftRef, address: addressRef, station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
+    const refs = { echo: echoRef, firstShift: firstShiftRef, address: addressRef, station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
     const element = target === 'picker' ? contractsRef.current?.querySelector<HTMLDetailsElement>('.supplyPicker') : target ? refs[target].current : null;
     if (element) {
       guideNavigationPending.current = null;
-      if (target === 'firstShift' || target === 'address' || target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
+      if (target === 'echo' || target === 'firstShift' || target === 'address' || target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
       element.setAttribute('tabindex', '-1');
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -516,7 +521,7 @@ export default function Home() {
     if (action === 'build_lab') return beginPlacement('research_lab');
     if (action === 'build_logistics') return beginPlacement('logistics');
     if (action === 'build_expedition_center') return beginPlacement('expedition_center');
-    if (action === 'journal' || action === 'station' || action === 'address' || action === 'firstShift') {
+    if (action === 'journal' || action === 'station' || action === 'address' || action === 'firstShift' || action === 'echo') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = action;
@@ -1142,12 +1147,19 @@ export default function Home() {
   const preparingContract = workshopTarget?.owner === planOwner && workshopTarget.contract;
   const workshopOffer = preparingContract && game.contractsInfo?.enabled
     ? game.contracts?.find((item: any) => item.id === workshopTarget.id && item.resource === 'parts') : null;
-  const directGoal = workshopTarget?.owner === planOwner && !workshopTarget.contract && workshopTarget.id === comparison.targetId
-    ? comparison.targets.find(item => item.id === workshopTarget.id) : undefined;
+  const parallelGoal = parallelEchoGoal(game, echo);
+  const echoWorkshop = !!echo && workshopTarget?.owner === planOwner && workshopTarget.echo;
+  const directGoal = workshopTarget?.owner === planOwner && !workshopTarget.contract && (echoWorkshop || workshopTarget.id === comparison.targetId)
+    ? echoWorkshop && parallelGoal?.id === workshopTarget.id ? parallelGoal
+      : comparison.targets.find(item => item.id === workshopTarget.id)
+    : undefined;
   const workshop = {
     buildings: game.buildings ?? [], resources: s, jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
     partsCapacity: Number(game.caps?.parts) - Number(game.escrow?.parts ?? 0),
   };
+  const echoGoal = echo && 'cost' in echo ? echo : parallelGoal;
+  const echoBatch = echoGoal && echoGoal.partsToProduce > 0 && echoGoal.cost.parts
+    ? alloyPlan(workshop, echoGoal.cost.parts)?.order : null;
   const storyBatch = storyGoal?.cost.parts
     ? alloyPlan(workshop, storyGoal.cost.parts)?.order : null;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
@@ -1208,6 +1220,8 @@ export default function Home() {
         value={subsections[tab]} onChange={openSubsection} />
 
       {shift.report && !editingMap && <ShiftReport report={shift.report} onDismiss={shift.dismiss}
+        onEcho={echo && (shift.report.completedBuildings.includes('research_lab') || shift.report.completedResearch.includes('signal_analysis'))
+          ? () => navigateGuide('echo') : undefined}
         onShift={chapter?.phase === 'open' && shift.report.completedBuildings.some(type => ['hq', 'habitat', 'mine', 'deep_mine'].includes(type))
           ? () => navigateGuide('firstShift') : undefined}
         onView={tab === 'city' && subsections.city === 'map' ? undefined : () => {
@@ -1243,6 +1257,15 @@ export default function Home() {
               navigateGuide(earnings.action);
             }}
             onBuild={type => beginPlacement(type, true)} />
+          {echo && <EchoJournal key={'echo:' + planOwner} journalRef={echoRef} plan={echo} busy={busy}
+            solved={alignment.solved} onSolve={alignment.solve} order={echoBatch} parallel={parallelGoal}
+            onAction={navigateGuide} onRefresh={() => { void refresh(); }}
+            queueFull={queue.full} freeCells={totalCells - usedCells} earnings={earnings}
+            onWorkshop={(id, order) => {
+              if (order) navigateGuide('planned_production', order);
+              else navigateGuide('production');
+              setWorkshopTarget({ owner: planOwner, id, echo: true });
+            }} />}
       </div>}
 
       {tab === 'city' && <>
@@ -1426,6 +1449,8 @@ export default function Home() {
                 {usedCells >= totalCells && <p className="finePrint">Для переноса нужна свободная клетка.</p>}
               </>}
               {constructionNotice(`upgrade:${selectedBuilding.id}`)}
+              {echo && selectedBuilding.type === 'research_lab' && <button className="miniButton" type="button" disabled={busy}
+                data-return-echo="lab" onClick={() => navigateGuide('echo')}>К записи Лиды<GameIcon name="arrow" size={14} /></button>}
               {(cfg?.description || selectedBuilding.type === 'hq') && <details className="gameDetails" key={selectedBuilding.id}>
                 <summary>{selectedBuilding.type === 'hq' ? 'Уровни базы' : 'О здании'}</summary>
                 {cfg?.description && <p>{cfg.description}</p>}
@@ -1470,7 +1495,7 @@ export default function Home() {
           goalFocus={directGoal ? 'research' : activeGuideFocus}
           storyGoal={directGoal ? { name: directGoal.name, cost: directGoal.cost,
             kind: directGoal.kind === 'research' ? 'research' : 'building' } : storyGoal}
-          onStoryGoal={() => directGoal ? navigateGuide('supply_picker') : openSubsection('map')}
+          onStoryGoal={() => echoWorkshop ? navigateGuide('echo') : directGoal ? navigateGuide('supply_picker') : openSubsection('map')}
           returnToPlan={!!directGoal}
           onLabGoal={needsLab
             ? () => openSubsection('map') : undefined}
@@ -1605,6 +1630,7 @@ export default function Home() {
           }}
           onPlanChange={chooseResearchTarget}
           onInspectResearch={(key) => navigateGuide(`research:${key}`)}
+          onEcho={echo ? () => navigateGuide('echo') : undefined}
           onUpgradeHq={() => navigateGuide('upgrade_hq')}
           onUpgradeLab={() => navigateGuide('upgrade_lab')}
           onShowProduction={() => navigateGuide('production')}

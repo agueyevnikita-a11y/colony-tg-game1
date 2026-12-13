@@ -1,0 +1,51 @@
+.pulseAligner {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  padding:10px;
+  border:1px solid #365160;
+  border-radius:14px;
+  background:linear-gradient(145deg,#102937,#0a1926);
+  color:#d5e5ee;
+  font-size:13px;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+.pulseAligner > svg {
+  display:block;
+  width:100%;
+  max-width:410px;
+  margin:auto;
+  border:1px solid #234558;
+  border-radius:9px;
+  background:radial-gradient(ellipse at center,#0d2530,#07141e);
+}
+.pulseReadout {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px;
+  color:#a7c7d7;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+}
+.pulseAligner .pulseReadout strong { color:#b6edec; }
+.pulseReadout [data-pulse-solved] { color:#91f4be; }
+.pulseReadout [data-pulse-hint],.pulseReadout [data-pulse-reply] { flex-basis:100%; color:#ffd38d; font-size:13px; }
+.pulseButtons { display:grid; grid-template-columns:1fr 1fr 2fr; gap:6px; }
+.pulseButtons button {
+  min-height:44px;
+  padding:4px;
+  font-size:22px;
+  font-weight:700;
+  border-radius:10px;
+  border:1px solid #416379;
+  color:#e4f2ff;
+  background:#1b3444;
+  cursor:pointer;
+}
+.pulseButtons button:disabled { opacity:.4; cursor:default; }
+.pulseButtons button:focus-visible { outline:2px solid #ffd38d; outline-offset:2px; }
+.pulseButtons [data-pulse-check] { font-size:13px; color:#e3fcff; background:#245660; border-color:#46878a; }
+.pulseAligner[data-pulse-matches="3"] [data-pulse-check] { color:#0e2930; background:#91f4be; border-color:#91f4be; }

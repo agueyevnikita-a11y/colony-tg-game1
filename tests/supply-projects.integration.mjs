@@ -431,6 +431,60 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       });
     }
 
+    await t.test('the echo plan follows paid lab development and one spectral analysis across new sessions', async () => {
+      const { loadComponent } = await import('./render-component.mjs');
+      const { echoPlan } = loadComponent('lib/game/echo-plan.ts');
+      const { productionMultipliers } = loadComponent('lib/game/research.ts');
+      const pilot = await player({ hq: 4 });
+      const key = 'signal_analysis';
+      const [lab] = await sql`INSERT INTO buildings(user_id,type,level,x,y,status)
+        VALUES(${pilot.userId},'research_lab',2,3,2,'active') RETURNING id`;
+      await sql`INSERT INTO user_research(user_id,research_key,status,started_at,completes_at,completed_at)
+        VALUES(${pilot.userId},'basic_theory','completed',now()-interval '2 hours',now()-interval '1 hour',now()-interval '1 hour')`;
+      const act = (path, body) => request('/api/game/' + path, { method: 'POST', auth: initData(pilot.telegramId), body });
+      const upgrade = () => act('building/upgrade', { buildingId: lab.id });
+      const analyze = () => act('research/start', { researchKey: key });
+      const before = await balances(pilot), initial = echoPlan(await colony(pilot));
+      assert.equal(initial.phase, 'upgrade');
+      assert.equal(initial.targetLevel, 3);
+      assert.deepEqual(initial.cost, { ore: 1030, parts: 210, credits: 1540 });
+      assert.equal((await analyze()).status, 400);
+      assert.deepEqual(await balances(pilot), before);
+
+      const paid = await upgrade();
+      assert.equal(paid.status, 200, JSON.stringify(paid.data.error));
+      assert.equal(paid.data.result.seconds, initial.seconds);
+      assert.equal(echoPlan(paid.data).phase, 'upgrading');
+      assert.equal((await upgrade()).status, 400);
+      assert.equal((await analyze()).status, 400);
+      const built = { ...before, ore: before.ore - 1030, parts: before.parts - 210, credits: before.credits - 1540 };
+      assert.deepEqual(await balances(pilot), built);
+      await sql`UPDATE buildings SET completes_at=now()-interval '1 second' WHERE id=${lab.id}`;
+      const ready = echoPlan(await colony(pilot));
+      assert.equal(ready.phase, 'research');
+      assert.deepEqual(ready.cost, { science: 450, credits: 4200, parts: 180 });
+      assert.equal(ready.seconds, 5400);
+
+      // Enough for two orders. Only one start may be accepted, even with concurrent requests.
+      const replies = await Promise.all([analyze(), analyze()]);
+      assert.deepEqual(replies.map(r => r.status).sort(), [200, 400], JSON.stringify(replies.map(r => r.data.error)));
+      const active = await colony(pilot);
+      assert.equal(echoPlan(active).phase, 'analyzing');
+      assert.equal(productionMultipliers(new Set(active.research.completed)).expeditionScience, 1);
+      const spent = { ...built, science: built.science - 450, credits: built.credits - 4200, parts: built.parts - 180 };
+      assert.deepEqual(await balances(pilot), spent);
+      await sql`UPDATE user_research SET started_at=started_at-interval '2 hours',completes_at=completes_at-interval '2 hours'
+        WHERE user_id=${pilot.userId} AND research_key=${key}`;
+      assert.equal(echoPlan(await colony(pilot)).phase, 'complete');
+      assert.equal((await analyze()).status, 400);
+      const restored = await colony(pilot);
+      assert.equal(restored.research.active, null);
+      assert.equal(restored.research.completed.filter(item => item === key).length, 1);
+      assert.equal(echoPlan(restored).phase, 'complete');
+      assert.equal(productionMultipliers(new Set(restored.research.completed)).expeditionScience, 1.15);
+      assert.deepEqual(await balances(pilot), spent);
+    });
+
     async function blueLineFixture() {
       const pilot = await player({ hq: 4 });
       const sites = await sql`INSERT INTO buildings(user_id,type,level,x,y,status)

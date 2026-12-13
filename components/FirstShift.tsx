@@ -183,6 +183,9 @@ export function FirstShift(props: Props) {
           {props.line && <button type="button" className="miniButton" data-shift-line disabled={busy} onClick={() => onAction('shiftLine')}>
             Синяя линия<GameIcon name="arrow" size={14} />
           </button>}
+          <button type="button" className="miniButton" data-shift-echo disabled={busy} onClick={() => onAction('echo')}>
+            Стук под настилом<GameIcon name="arrow" size={14} />
+          </button>
         </div>}
         {forecast ? <>
           <div className="firstShiftHours" role="group" aria-label="Через сколько вернёшься">

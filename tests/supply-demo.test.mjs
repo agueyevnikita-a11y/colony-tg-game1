@@ -620,3 +620,98 @@ test('demo Blue Line with too few credits leaves no partially paid road', async 
   await assert.rejects(call('decor/route', quote), /Не хватает/);
   assert.deepEqual(getState(), before);
 });
+
+// Follow the same six letters, ore contract and paid Blue Line as verify-play.cjs.
+async function reachTea() {
+  const demo = await finishStation();
+  const { project, send, smelt, sell, upgrade, build, advance, getState, call } = demo;
+  await send(delivery(project('cargo_route'), 'parts', 30));
+  const cargo = 'cargo_route', dawn = 'dawn_district';
+  for (const [key, orders] of [[dawn, [3]], [cargo, [2]], [cargo, [4]], [dawn, [6]], [cargo, [6]], [dawn, [6, 3]]]) {
+    const first = project(key).stageIndex === 0;
+    if (!first) advance(shift);
+    for (const cycles of orders) {
+      await smelt(cycles);
+      advance(first ? cycles * 300 : shift);
+    }
+    await completeStage(demo, key);
+  }
+  advance(shift);
+  await sell();
+  advance(shift);
+  for (const cycles of [6, 6, 2]) {
+    await smelt(cycles);
+    advance(shift);
+  }
+  await upgrade('hq');
+  advance(3600);
+  const { result: home } = await build('habitat', 6, 6);
+  advance(shift);
+  const { result: mine } = await build('mine', 2, 6);
+  advance(shift);
+  assert.equal(firstShift(getState()).finale, true);
+  await call('decor/route', blueLine(getState(), mine.buildingId, home.buildingId));
+  return demo;
+}
+
+test('the first shift pays for lab III and signal analysis, which boosts only base science on later launches', async t => {
+  const demo = await reachTea();
+  const { getState, call, smelt, advance, upgrade, refresh } = demo;
+  const analyze = () => call('research/start', { researchKey: 'signal_analysis' });
+  assert.equal(getState().state.credits, 8618);
+  assert.equal(getState().state.parts, 20);
+  await assert.rejects(analyze, /центр ур. 3/);
+
+  // The workshop can run during lab upgrades. Pay each batch and each upgrade once.
+  for (const [cycles, level, ore, parts, credits, seconds] of [[4, 2, 640, 130, 960, 450], [6, 3, 1030, 210, 1540, 675]]) {
+    await smelt(cycles);
+    advance(3600);
+    const before = cityStock(demo);
+    const { result } = await upgrade('research_lab');
+    assert.equal(result.targetLevel, level);
+    assert.equal(result.seconds, seconds);
+    assert.deepEqual(cityStock(demo), { ...before, ore: before.ore - ore, parts: before.parts - parts, credits: before.credits - credits });
+    assert.equal(getState().research.enabled, false);
+    await assert.rejects(analyze, /работающий исследовательский центр/);
+  }
+  await smelt(5);
+  advance(3600);
+  assert.equal(getState().research.labLevel, 3);
+  const ready = cityStock(demo);
+  assert.equal(ready.credits, 6298);
+  assert.equal(ready.parts, 205);
+  const { result } = await analyze();
+  assert.equal(result.timeSec, 5400);
+  const paid = { ...ready, credits: ready.credits - 4200, parts: ready.parts - 180, science: ready.science - 450 };
+  assert.deepEqual(cityStock(demo), paid);
+  await assert.rejects(analyze, /текущего исследования/);
+  assert.deepEqual(cityStock(demo), paid);
+
+  // Identical rolls: 18 science plus 35 for assisting the distress beacon.
+  // The first flight lands after the research, but left before it was finished.
+  t.mock.method(Math, 'random', () => 0.2);
+  const launch = async () => (await call('expedition/start', { expeditionKey: 'local_survey' })).result.id;
+  async function collect(expeditionId, base) {
+    const run = getState().expeditions.runs.find(item => item.id === expeditionId);
+    assert.equal(run.baseReward.science, base);
+    const before = getState().state.science;
+    const { result } = await call('expedition/resolve', { expeditionId, choiceId: 'assist' });
+    assert.equal(result.science, base + 35);
+    assert.equal(getState().state.science, before + base + 35);
+  }
+  advance(4800);
+  const earlier = await launch();
+  advance(599);
+  assert.equal(refresh().research.active.research_key, 'signal_analysis');
+  advance(1);
+  assert.equal(refresh().research.active, null);
+  const completed = cityStock(demo);
+  await assert.rejects(analyze, /уже завершено/);
+  assert.deepEqual(cityStock(demo), completed);
+  assert.equal(refresh().research.completed.filter(key => key === 'signal_analysis').length, 1);
+  advance(300);
+  await collect(earlier, 18);
+  const later = await launch();
+  advance(900);
+  await collect(later, Math.floor(18 * 1.15));
+});

@@ -1,0 +1,63 @@
+.echoJournal {
+  margin:0 0 10px;
+  padding:4px 11px;
+  border:1px solid #406070;
+  border-radius:14px;
+  background:radial-gradient(ellipse at 12% 0%,#224552,transparent 240px),linear-gradient(150deg,#122633,#151f2c 80%);
+  scroll-margin-block-start:12px;
+}
+.echoJournal > summary { color:#eff6fa; font-size:14px; }
+.echoJournal > summary svg { flex:none; }
+.echoJournal > summary span { flex:1; }
+.echoJournal > summary small { display:block; font-size:12px; color:#9cdeda; }
+.echoBody,.echoStep,.echoEnding {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  overflow-wrap:anywhere;
+}
+.echoBody {
+  padding:11px 0;
+  border-top:1px solid #416070;
+  font-size:13px;
+  line-height:1.45;
+  color:#e4edf6;
+}
+.echoBody p { margin:0; color:inherit; font-size:inherit; line-height:1.45; }
+.echoBody small { font-size:12px; color:#bacddb; }
+.echoStep,.echoEnding { padding:10px; border-radius:13px; border:1px solid #365364; background:#192d3b; }
+.echoStep strong { color:#b5eff0; font-size:14px; }
+.echoEnding { border-color:#80644b; background:linear-gradient(120deg,#403132,#232f3b); }
+.echoEnding strong,.echoEnding small,.echoGap { color:#ffda99; }
+.echoRow,.echoAmounts,.echoActions {
+  display:flex;
+  align-items:center;
+  gap:5px 8px;
+  flex-wrap:wrap;
+  min-width:0;
+}
+.echoAmounts { font-variant-numeric:tabular-nums; font-weight:650; }
+.echoActions { gap:6px; }
+.echoParallel {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:7px;
+  padding-top:9px;
+  border-top:1px solid #406070;
+}
+.echoBatch { justify-content:space-between; }
+.echoBatch > .echoAmounts { flex-wrap:nowrap; }
+.echoActions .miniButton { flex:1 1 auto; }
+.echoBody .miniButton,.firstShift [data-shift-echo],.miniButton[data-return-echo],.shiftReport [data-report-echo] {
+  display:inline-flex; align-items:center; justify-content:center;
+  gap:5px; padding:7px 10px; min-height:44px;
+}
+.firstShift [data-shift-echo],.miniButton[data-return-echo],.shiftReport [data-report-echo] {
+  margin-top:8px; border-color:#3e7781; background:#193947; color:#b6f5ee;
+}
+.echoBody .miniButton[data-echo-workshop],.echoBody .miniButton[data-echo-next]:only-child {
+  background:#96e7db;
+  color:#0a252b;
+  font-weight:700;
+}
+.echoJournal button:focus-visible { outline:2px solid #ffd38d; outline-offset:2px; }

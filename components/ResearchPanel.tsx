@@ -54,6 +54,7 @@ type Props = {
   plannedResearchKey?: string | null;
   onPlanChange: (key: string | null) => void;
   onInspectResearch: (key: string) => void;
+  onEcho?: () => void;
   onUpgradeHq: () => void;
   onUpgradeLab: () => void;
   onShowProduction: () => void;
@@ -310,6 +311,8 @@ export function ResearchPanel(props: Props) {
         <button type="button" className="action secondary technologyBuild" disabled={locked} onClick={outcome.run}>{outcome.label}<GameIcon name="arrow" size={14} /></button>
       </>}
       {renderFeedback(item.key, false)}
+      {props.onEcho && item.key === 'signal_analysis' && <button type="button" className="miniButton"
+        data-return-echo="card" disabled={locked} onClick={props.onEcho}>К записи Лиды<GameIcon name="arrow" size={15} /></button>}
     </article>;
   }
 
@@ -325,6 +328,10 @@ export function ResearchPanel(props: Props) {
       <div className="researchCurrentFoot"><span>{!validEnd ? 'Срок неизвестен.' : activeReady ? 'Проверь результат.' : `Осталось ${duration((activeEndsAt - now) / 1000)}`}</span>{(activeReady || !validEnd) && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить</button>}</div>
       <div className="researchProgress" role="progressbar" aria-label="Прогресс исследования" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress)}><i style={{ width: `${progress}%` }} /></div>
     </div>}
+    {props.onEcho && (research.active?.research_key === 'signal_analysis' || finished?.key === 'signal_analysis') &&
+      <button type="button" className="miniButton" data-return-echo="research" disabled={locked} onClick={props.onEcho}>
+        К записи Лиды<GameIcon name="arrow" size={15} />
+      </button>}
     {finished && <div className="researchLabNotice researchResult">
       <div role="status"><strong>Изучено «{finished.name}»</strong><p>{finished.effectText}</p></div>
       <button type="button" className="miniButton" disabled={locked} onClick={() => props.onInspectResearch(finished.key)}>К технологии</button>

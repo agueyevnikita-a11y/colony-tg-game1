@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.39-beta.1 — A knock beneath the walkway
+- Compare Lida’s helmet recording with the polar archive in a playable two-track puzzle. Reveal the weak reply once the three calls match and spectral analysis is complete, in either order. The road remains optional.
+- Guide the player through lab upgrades and research with current costs, storage, paid jobs and timers. Offer the next foundry batch while the lab is upgrading. Keep payment in the regular workshop, building and research screens.
+- Link completed lab work and research back to the journal. Remember alignment per player on the current device and use memory only in the demo. No new grants, prices or migrations.
+- Exercise the complete offline story, a concurrent research start against PostgreSQL, reopening, replay and the expedition science bonus at launch.
+
 ## 1.14.38-beta.1 — Blue Line
 - Turn Sasha’s drawing into a mine-to-home route on the city map. Highlight existing and missing sections, compare endpoints and show the total, remaining credits, space and comfort before purchase.
 - Minimize new panels, then distance. Recompute the reviewed plan under the city lock and charge 50 credits per new section in a single transaction. Reuse roads and handle adjacent buildings without payment.
