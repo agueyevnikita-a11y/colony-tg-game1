@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.34-beta.1 — First address
+- Compare each unpaid supply stage with the cost of a technology, building or upgrade. Count partial deliveries once and show queued parts separately.
+- Warn before spending materials needed for the selected goal. Offer to fill the form with unreserved stock and keep shipment confirmation separate.
+- Unlock six letters on the city map from cargo route and Dawn rewards in either order. Restore earlier progress without new payouts or save changes.
+- Test both routes to the research center upgrade, switching projects mid-delivery and completing the full offline story. Keep prices, production rates and access rules unchanged.
+
 ## 1.14.33-beta.1 — Polar station
 - Forecast logistics stock after each affordable flight decision. Offer a foundry batch for missing parts and a temporary, editable shipment to make space for unclaimed cargo. Return to the same crew without replacing a saved project.
 - Carry logistics costs into the workshop, contracts and map. Preview the ore and energy needed for the next alloy batch before sending supplies. Filling a form never starts a job or sends resources.

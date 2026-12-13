@@ -49,6 +49,7 @@ type Props = {
   productionBuildings?: readonly FoundryBuilding[];
   selectedProductionBuildingId?: string | null;
   scienceSupply?: ScienceSupplyStage | null;
+  onCompareProjects?: (key: string) => void;
   onScienceSupply?: (projectKey: string) => void;
   plannedResearchKey?: string | null;
   onPlanChange: (key: string | null) => void;
@@ -283,6 +284,8 @@ export function ResearchPanel(props: Props) {
             {!available && <div className="technologyResourceActions">
               {Number(item.cost.credits ?? 0) > Number(props.resources.credits ?? 0) && props.onContracts && <button type="button" className="miniButton" disabled={locked} onClick={props.onContracts}><GameIcon name="credits" size={14} />Кредиты за контракты</button>}
               {Number(item.cost.parts ?? 0) > Number(props.resources.parts ?? 0) && <button type="button" className="miniButton" disabled={locked} onClick={props.onShowProduction}><GameIcon name="parts" size={14} />К производству деталей</button>}
+              {props.onCompareProjects && <button type="button" className="miniButton" disabled={locked}
+                onClick={() => props.onCompareProjects?.(item.key)}>Сравнить проекты</button>}
               {scienceMissing > 0 && props.scienceSupply && props.onScienceSupply && <button type="button" className="miniButton" disabled={locked} onClick={() => props.onScienceSupply?.(props.scienceSupply!.projectKey)}><GameIcon name="science" size={14} />{props.scienceSupply.ready ? 'К награде за поставку' : 'Наука за поставку'}</button>}
               {scienceWaitHours > 0 && <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить запасы</button>}
               {scienceMissing > 0 && props.scienceRate <= 0 && <button type="button" className="miniButton" disabled={locked} onClick={props.onUpgradeLab}><GameIcon name="science" size={14} />Показать исследовательский центр</button>}

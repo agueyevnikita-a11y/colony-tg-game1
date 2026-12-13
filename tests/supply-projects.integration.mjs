@@ -201,9 +201,10 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       assert.notDeepEqual(original.stages[1].reward, snapshot.stages[1].reward);
     });
 
-    await t.test('a partial polar delivery makes room for survey cargo and the journal follows claimed stages across sessions and retries', async () => {
+    await t.test('a partial polar delivery makes room for survey cargo and the journal follows claimed stages across sessions and retries', async station => {
       const { loadComponent } = await import('./render-component.mjs');
       const { minuteStory } = loadComponent('lib/game/minute-story.ts');
+      const { addressStory } = loadComponent('lib/game/address-story.ts');
       const pilot = await player(), initial = await colony(pilot);
       const polar = goal(initial.supplyProjects, 'polar_lab');
       await sql`UPDATE game_states SET tutorial_step=${initial.tutorial.total},tutorial_completed_at=now(),
@@ -232,6 +233,7 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
         assert.equal(story.camp, claims >= 1);
         assert.equal(story.module, claims >= 2);
         assert.equal(story.complete, claims === 3);
+        if (claims < 3) assert.equal(addressStory(game), null);
         assert.equal(story.next?.action?.id, claims === 3 ? undefined : 'polar_lab');
       };
       checkJournal(landed.data, 0);
@@ -263,6 +265,55 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       checkJournal(restored, 3);
       assert.equal(goal(restored.supplyProjects).delivered.parts, 7);
       assert.deepEqual(await balances(pilot), settled);
+
+      await station.test('after the station, claim Dawn first and resume the half-funded lunar route without paying twice', async () => {
+        const checkStory = (game, cargo, district) => {
+          const story = addressStory(game);
+          assert.ok(story, 'The station finale opens the next story');
+          assert.deepEqual([story.cargo, story.dawn, story.complete], [cargo, district, false]);
+        };
+        checkStory(restored, 0, 0);
+        const route = goal(restored.supplyProjects), dawn = goal(restored.supplyProjects, 'dawn_district');
+        const half = await send(pilot, route, 'parts', 28);
+        assert.equal(half.reply.data.result.accepted, 28);
+        let expected = { ...settled, parts: settled.parts - 28 };
+        assert.deepEqual(await balances(pilot), expected);
+
+        const paid = [half.input];
+        for (const key of [dawn.id, route.id]) {
+          const resumed = await colony(pilot);
+          checkJournal(resumed, 3);
+          const freight = goal(resumed.supplyProjects, route.id);
+          assert.equal(freight.delivered.parts, 35);
+          assert.equal(freight.remaining.parts, 35);
+          const dawnClaims = key === dawn.id ? 0 : 1;
+          assert.equal(goal(resumed.supplyProjects, dawn.id).stageIndex, dawnClaims);
+          checkStory(resumed, 0, dawnClaims);
+          assert.deepEqual(await balances(pilot), expected);
+
+          const project = goal(resumed.supplyProjects, key);
+          const ready = await fillStage(pilot, key);
+          checkStory(await colony(pilot), 0, dawnClaims);
+          for (const [resource, amount] of Object.entries(project.remaining)) expected[resource] -= amount;
+          assert.deepEqual(await balances(pilot), expected);
+          const input = body(ready, 'claim'), claimed = await post(pilot, input);
+          assert.equal(claimed.status, 200, JSON.stringify(claimed.data));
+          assert.equal(claimed.data.result.claimedStage, 0);
+          checkStory(claimed.data, key === route.id ? 1 : 0, 1);
+          expected = withReward(expected, project.stages[0].reward);
+          assert.deepEqual(await balances(pilot), expected);
+          paid.push(input);
+        }
+
+        const snapshot = await progress(pilot);
+        for (const input of paid) assert.equal((await post(pilot, input)).status, 200);
+        const final = await colony(pilot);
+        checkJournal(final, 3);
+        checkStory(final, 1, 1);
+        for (const key of [route.id, dawn.id]) assert.equal(goal(final.supplyProjects, key).stageIndex, 1);
+        assert.deepEqual(await progress(pilot), snapshot);
+        assert.deepEqual(await balances(pilot), expected);
+      });
     });
 
     await t.test('all nine finite supply stages grant their exact rewards and permanent titles only once', async () => {

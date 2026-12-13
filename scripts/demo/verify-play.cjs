@@ -177,7 +177,13 @@ async function completePolarStory() {
     assert.match(log(), /Разведочный лагерь.*Нашли приёмник/);
     if (stage === 1) assert.doesNotMatch(log(), /Убрали шум двигателей/);
     else assert.match(log(), /Научный модуль.*Убрали шум двигателей/);
-    if (stage < 3) assert.equal(find('.minuteRecord').length, 0);
+    if (stage < 3) {
+      assert.equal(find('.minuteRecord').length, 0);
+      assert.equal(find('.addressJournal').length, 0);
+    } else {
+      assert.match(text(find('.addressJournal')[0]), /^Первый адрес · 0\/6/);
+      assert.equal(host.querySelector('[data-address-entry]'), null);
+    }
 
     const after = stock();
     assert.deepEqual(Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]])), {
@@ -188,8 +194,107 @@ async function completePolarStory() {
   assert.doesNotMatch(log(), /К поставкам на полюс|К награде этапа/);
   await tap('Выбрать следующий проект', 'button', '.minuteJournal');
   assert.match(text(find('.supplyPicker[open]')[0]), /1\/3 проектов завершено.*Полярная лаборатория.*Все этапы завершены/);
+}
+
+async function firstAddress() {
+  const route = 'Лунный грузовой маршрут', dawn = 'Жилой район «Рассвет»';
+  const quote = (key, field) => text(find('[data-project-quote="' + key + '"]')[0].querySelector('[data-' + field + ']'));
+  const before = stock();
+  assert.equal(before.Детали, 30);
+  assert.match(quote('cargo_route', 'stage-left'), /Руда: 300.*Детали: 70.*Энергия: 100/);
+  assert.match(quote('dawn_district', 'stage-left'), /Руда: 400.*Детали: 105.*Энергия: 100/);
+  assert.match(quote('cargo_route', 'stage-reward'), /Кредиты: 700/);
+  assert.match(quote('dawn_district', 'stage-reward'), /Кредиты: 500.*Наука: 20/);
+  assert.match(quote('cargo_route', 'goal-gap'), /Кредиты: 129/);
+  assert.match(quote('dawn_district', 'goal-gap'), /Кредиты: 329/);
+
+  const changeGoal = async value => {
+    const select = find('select[data-goal-select]')[0];
+    assert.ok(select.options.some(option => option.getAttribute('value') === value));
+    select.value = value;
+    select.dispatchEvent({ type: 'change' });
+    await wait();
+    assert.deepEqual(stock(), before);
+  };
+  await changeGoal('build:warehouse');
+  for (const key of ['cargo_route', 'dawn_district']) assert.match(quote(key, 'goal-gap'), /Ресурсов хватит/);
+  await changeGoal('upgrade:Building-hq:4');
+  assert.match(quote('cargo_route', 'goal-gap'), /Кредиты: 129/);
   await tap(/^Лунный грузовой маршрут/, 'button', '.supplyPicker');
-  assert.equal(text(find('.supplyProjectHeading')[0]), 'Лунный грузовой маршрут');
+  assert.equal(text(find('.supplyProjectHeading')[0]), route);
+  assert.match(text(find('[data-target-warning]')[0]), /База.*Детали: 500.*Детали: 0/);
+  assert.deepEqual(stock(), before);
+  await tap(/^Доставить /, 'button', '.supplyShipment');
+  assert.deepEqual(stock(), { ...before, Детали: 0 });
+  await tap(/Выбрать цель/, 'summary', '.supplyPicker');
+  assert.match(quote('cargo_route', 'stage-left'), /Детали: 40/);
+  await tap(/^Жилой район «Рассвет»/, 'button', '.supplyPicker');
+
+  // Complete the two branches in different orders. The last district shipment needs two batches.
+  const stages = [
+    [dawn,  1, [3],    105,  400, 100,  500,  20,  0],
+    [route, 1, [2],     40,  300, 100,  700,   0,  0],
+    [route, 2, [4],    140,  500, 200, 1300,  20,  0],
+    [dawn,  2, [6],    210,  600, 200, 1000,  60,  0],
+    [route, 3, [6],    210,  800, 300, 2200,  40, 15],
+    [dawn,  3, [6, 3], 315, 1000, 300, 1700, 120, 25],
+  ];
+  const opened = [];
+  for (const [title, stage, batches, parts, ore, energy, credits, science, crystals] of stages) {
+    const key = title === dawn ? 'dawn_district' : 'cargo_route';
+    if (opened.length) await tap(/^К поставке/, 'button[data-address-action="' + key + '"]');
+    assert.equal(text(find('.supplyProjectHeading')[0]), title);
+    assert.ok(text(find('.supplyStageHeading')[0]).startsWith('Этап ' + stage + '/3'));
+    if (title === route && stage === 1) {
+      const progress = find('[aria-label="Детали: доставлено"]')[0];
+      assert.equal(progress.getAttribute('aria-valuenow'), '30');
+      assert.equal(progress.getAttribute('aria-valuemax'), '70');
+    }
+    if (stage > 1) await tap('+8 ч');
+    for (const cycles of batches) {
+      const startingParts = stock().Детали;
+      await tap('Рассчитать недостающие детали', 'button', '.supplyPartsPlan');
+      await tap(/^Подставить /, 'button.productionSupplyApply');
+      assert.equal(text(find('output[aria-label="Число циклов"]')[0]), String(cycles));
+      await tap(/^Запустить( плавку)? · /);
+      if (stage > 1) await tap('+8 ч');
+      else for (let i = 0; i < cycles; i++) await tap('+5 мин');
+      await tap('К поставкам', 'button', '.productionSupplyHeading');
+      assert.equal(stock().Детали, startingParts + cycles * 35);
+    }
+
+    const initial = stock();
+    await tap(/^Доставить /, 'button', '.supplyShipment');
+    for (const resource of ['Руда', 'Энергия']) {
+      await tap('Выбрать: ' + resource, 'button', '.supplyNextResource');
+      await tap(/^Доставить /, 'button', '.supplyShipment');
+    }
+    const paid = { ...initial, Руда: initial.Руда - ore, Детали: initial.Детали - parts, Энергия: initial.Энергия - energy };
+    assert.deepEqual(stock(), paid);
+    await tap('Забрать награду этапа', 'button', '.supplyClaim');
+    const rewarded = { ...paid, Кредиты: paid.Кредиты + credits, Наука: paid.Наука + science, Кристаллы: paid.Кристаллы + crystals };
+    assert.deepEqual(stock(), rewarded);
+    assert.equal(find('.supplyClaim').length, 0);
+    if (stage === 3) assert.match(text(find('.supplyCompleted')[0]), /Проект завершён.*Титул получен/);
+
+    await tap(/К журналу.*Первый адрес/, 'button', '.supplyFeedback');
+    const journal = find('details.addressJournal[open]')[0];
+    opened.push(key + '-' + stage);
+    assert.ok(text(journal).startsWith('Первый адрес · ' + opened.length + '/6'));
+    const letters = journal.querySelectorAll('[data-address-entry]').map(el => el.getAttribute('data-address-entry'));
+    assert.deepEqual(letters.sort(), [...opened].sort());
+    assert.equal(Boolean(journal.querySelector('[data-address-finale]')), opened.length === 6);
+    assert.deepEqual(stock(), rewarded);
+  }
+  assert.equal(find('button[data-address-action="supply_picker"]').length, 0);
+  assert.match(text(find('.colonyNextStep')[0]), /Все проекты завершены/);
+  assert.equal(text(find('.colonyNextStepAction')[0]), 'К исследованиям');
+  await tap('К исследованиям', 'button[data-address-action="research"]');
+  assert.equal(find('.researchPanel').length, 1);
+  await tap('Город', 'button.tab');
+  await tap('Карта', 'button.sectionTab');
+  assert.equal(host.querySelectorAll('[data-address-entry]').length, 6);
+  assert.ok(host.querySelector('[data-address-finale]'));
 }
 
 async function run() {
@@ -418,6 +523,7 @@ async function run() {
   await tap('К журналу смены', 'button', '.xpReceipt');
   assert.match(text(find('.signalLog')[0]), /Расшифровка.*Луна 01/);
   await completePolarStory();
+  await firstAddress();
   await tap('Магазин');
   assert.ok(find('.playNotice').length);
   await tap('Связи');
@@ -444,8 +550,9 @@ async function run() {
   assert.doesNotMatch(text(host.querySelector('.signalJournal')), /четвёртый удар/);
   assert.equal(host.querySelector('.shiftReport'), null);
   assert.equal(host.querySelector('.minuteJournal'), null);
+  assert.equal(host.querySelector('.addressJournal'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, district and cargo rewards, all six address letters, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

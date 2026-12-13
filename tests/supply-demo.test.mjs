@@ -26,8 +26,7 @@ function start() {
   };
 }
 
-// Reach level three with only the public demo actions. Extra shifts fund each project's parts.
-async function reachBase(demo) {
+async function finishTutorial(demo) {
   const { api, call, build, advance, smelt, sell, upgrade } = demo;
   const claim = () => call('tutorial/claim');
   await api('/api/profile/update', { colonyName: 'Полярная' });
@@ -46,6 +45,12 @@ async function reachBase(demo) {
   await upgrade('hq');
   advance(300);
   await claim();
+}
+
+// Reach level three with only the public demo actions. Extra shifts fund each project's parts.
+async function reachBase(demo) {
+  await finishTutorial(demo);
+  const { advance, smelt, sell, upgrade } = demo;
   advance(shift);
   await smelt(6);
   advance(shift);
@@ -222,4 +227,118 @@ test('all nine demo stages debit real stocks and pay only on explicit claim, onc
     assert.deepEqual(current().remaining, empty);
   }
   assert.ok(refresh().supplyProjects.projects.every(item => item.completed));
+});
+
+async function completeStage(demo, key) {
+  const stage = demo.project(key);
+  for (const [resource, amount] of Object.entries(stage.remaining)) {
+    if (amount) await demo.send(delivery(stage, resource, amount));
+  }
+  assert.equal(demo.project(key).ready, true);
+  await demo.send(claim(stage));
+}
+
+// Match the one-mine path in verify-play.cjs, including the actual survey and the three polar receipts.
+async function finishStation() {
+  const demo = start();
+  const { call, advance, build, smelt, sell, upgrade, project } = demo;
+  const study = researchKey => call('research/start', { researchKey });
+  const hour = 3600;
+  await finishTutorial(demo);
+  await smelt(3);
+  advance(900);
+  await build('research_lab', 1, 1);
+  advance(1500);
+  await study('basic_theory');
+  advance(300);
+  await smelt(1);
+  advance(shift);
+  await sell();
+  await study('extraction_ai');
+  advance(hour);
+  await smelt(5);
+  advance(shift);
+  await upgrade('hq');
+  advance(shift);
+  advance(shift);
+  await sell();
+  await sell();
+  await study('expedition_protocols');
+  advance(hour);
+  await smelt(5);
+  advance(hour);
+  await build('expedition_center', 3, 1);
+  advance(900);
+  const { result } = await call('expedition/start', { expeditionKey: 'local_survey' });
+  advance(900);
+  await call('expedition/resolve', { expeditionId: result.id, choiceId: 'decode' });
+  advance(hour);
+  await smelt(4);
+  advance(3 * hour);
+  await build('logistics', 4, 4);
+  advance(600);
+  for (const cycles of [2, 4, 6]) {
+    await smelt(cycles);
+    advance(shift);
+    await completeStage(demo, 'polar_lab');
+  }
+  assert.equal(project('polar_lab').completed, true);
+  assert.equal(project('cargo_route').started, false);
+  assert.equal(project('dawn_district').started, false);
+  const { ore, energy, parts, credits, science } = demo.getState().state;
+  assert.deepEqual({ ore, energy, parts, credits, science }, { ore: 1134, energy: 1650, parts: 30, credits: 1671, science: 1511 });
+  return demo;
+}
+
+test('after the station, compare first rewards and time to pay for lab level two on the same five-minute grid', async t => {
+  const routes = [
+    { key: 'cargo_route', cycles: 2, ore: 686, energy: 1486, credits: 2371, science: 1514, labWaitMinutes: 100 },
+    { key: 'dawn_district', cycles: 3, ore: 511, energy: 1455, credits: 2171, science: 1536, labWaitMinutes: 180 },
+  ];
+  for (const route of routes) await t.test(route.key, async () => {
+    const demo = await finishStation();
+    const { advance, smelt, getState, upgrade } = demo;
+    await smelt(route.cycles);
+    advance(300 * (route.cycles - 1));
+    assert.ok(getState().state.parts < demo.project(route.key).remaining.parts);
+    advance(300);
+    await completeStage(demo, route.key);
+    const { ore, energy, parts, credits, science } = getState().state;
+    assert.deepEqual({ ore, energy, parts, credits, science }, {
+      ore: route.ore, energy: route.energy, parts: 30, credits: route.credits, science: route.science,
+    });
+
+    // The same three additional cycles cover the missing 100 parts, but consume 255 more ore.
+    const { cost } = getState().buildings.find(item => item.type === 'research_lab').nextUpgrade;
+    await smelt(3);
+    advance((route.labWaitMinutes - 5) * 60);
+    assert.ok(getState().state.ore < cost.ore);
+    assert.ok(getState().state.parts >= cost.parts);
+    advance(300);
+    await upgrade('research_lab');
+    assert.equal(getState().state.credits, credits - cost.credits);
+    assert.equal(getState().state.parts, 5);
+  });
+});
+
+test('a partial Dawn delivery can be resumed after the first cargo reward without paying twice', async () => {
+  const demo = await finishStation();
+  const { project, send, advance, smelt, refresh, getState } = demo;
+  const initial = delivery(project('dawn_district'), 'parts', 30);
+  const { result } = await send(initial);
+  await smelt(2);
+  advance(600);
+  await completeStage(demo, 'cargo_route');
+  refresh();
+  assert.equal(project('cargo_route').stageIndex, 1);
+  assert.deepEqual(project('dawn_district').remaining, { ore: 400, parts: 75, energy: 100 });
+  await smelt(3);
+  advance(900);
+  assert.deepEqual((await send(initial)).result, result);
+  assert.equal(getState().state.parts, 105);
+  await completeStage(demo, 'dawn_district');
+  assert.equal(project('dawn_district').stageIndex, 1);
+  assert.equal(project('cargo_route').stageIndex, 1);
+  const { ore, energy, parts, credits, science } = getState().state;
+  assert.deepEqual({ ore, energy, parts, credits, science }, { ore: 63, energy: 1291, parts: 30, credits: 2871, science: 1539 });
 });

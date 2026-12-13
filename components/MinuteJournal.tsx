@@ -4,9 +4,9 @@ import { GameIcon } from '@/components/GameIcon';
 import { minuteStory, type MinuteGame } from '@/lib/game/minute-story';
 import '@/app/minute-journal.css';
 
-type Props = { journalRef?: React.Ref<HTMLDetailsElement>; game: MinuteGame; busy: boolean; onAction: (action: string) => void };
+type Props = { hasAddress?: boolean; journalRef?: React.Ref<HTMLDetailsElement>; game: MinuteGame; busy: boolean; onAction: (action: string) => void };
 
-export function MinuteJournal({ game, busy, onAction, journalRef }: Props) {
+export function MinuteJournal({ game, busy, onAction, journalRef, hasAddress }: Props) {
   const story = minuteStory(game);
   if (!story) return null;
   const action = story.next?.action;
@@ -34,6 +34,9 @@ export function MinuteJournal({ game, busy, onAction, journalRef }: Props) {
         </div>
         <p><strong>Пилот</strong>Теперь вспомнил. Так маяк отвечал на наш запрос. Четвёртый удар означал «Площадка свободна».</p>
       </>}
+      {story.complete && hasAddress && <button type="button" className="miniButton" disabled={busy} onClick={() => onAction('address')}>
+        Читать «Первый адрес»<GameIcon name="arrow" size={16} />
+      </button>}
       {story.complete && game.supplyProjects?.available && game.supplyProjects.projects.some(item => !item.completed) &&
         <button type="button" className="miniButton" disabled={busy} onClick={() => onAction('supply_picker')}>
           Выбрать следующий проект<GameIcon name="arrow" size={16} />

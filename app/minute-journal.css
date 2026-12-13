@@ -15,7 +15,7 @@
 .minuteRecord strong { color:#f4ce90; }
 .minuteNext { padding-top:9px; border-top:1px solid #335360; }
 .minuteNext p { color:#eef6f8; }
-.minuteNext .miniButton {
+.minuteLog > .miniButton, .minuteNext .miniButton {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
   width:100%; min-height:44px; margin-top:8px;
   text-align:left; white-space:normal; line-height:1.35;

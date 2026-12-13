@@ -1,0 +1,61 @@
+.addressJournal {
+  margin:0 0 10px;
+  padding:3px 11px;
+  border:1px solid #455868;
+  border-radius:14px;
+  background:linear-gradient(115deg,#203d4c,#162433 67%,#2d2c33);
+}
+.addressJournal > summary { color:#f0f3f5; font-size:13px; }
+.addressJournal > summary svg { flex:none; color:#93d9df; }
+.addressJournal > summary span { flex:1; min-width:0; }
+.addressJournal > summary small { display:block; margin-bottom:2px; color:#ffce90; }
+.addressLog {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:9px;
+  padding:11px 2px;
+  border-top:1px solid #455868;
+  color:#dbe7ec;
+  font-size:13px;
+  line-height:1.5;
+}
+.addressLog p { margin:0; }
+.addressLog small { display:block; color:#b9ced8; font-size:12px; }
+.addressBranch,.addressFinale {
+  padding:10px;
+  border-radius:10px;
+  background:rgba(5,16,26,.45);
+}
+.addressBranch { --ink:#99dde6; }
+.addressBranch[data-address-branch="dawn_district"] { --ink:#ffce90; }
+.addressHeading {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:6px;
+  color:var(--ink);
+}
+.addressHeading span { flex:none; font-size:12px; font-variant-numeric:tabular-nums; }
+.addressBranch small,.addressFinale p { margin-top:5px; }
+.addressBranch ol { margin:3px 0 0; padding:0; list-style:none; }
+.addressBranch li { position:relative; padding-left:13px; }
+.addressBranch li + li { margin-top:6px; }
+.addressBranch li::before {
+  content:""; position:absolute; top:.55em; left:1px;
+  width:5px; height:5px; background:var(--ink); border-radius:50%;
+}
+.addressLog .miniButton {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:7px;
+  min-height:44px;
+  text-align:left;
+  font-size:12px;
+  white-space:normal;
+  line-height:1.4;
+}
+.addressBranch .miniButton { margin-top:8px; width:100%; }
+.addressLog .gameIcon { flex:none; }
+.addressFinale { background:#302a26; border:1px solid #645039; }
+.addressFinale strong { color:#ffce90; }

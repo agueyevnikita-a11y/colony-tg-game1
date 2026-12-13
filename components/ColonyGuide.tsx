@@ -42,7 +42,7 @@ type Props = {
   development?: FlightProgress & {
     resources: Record<string, unknown>; oreRate?: number; scienceRate?: number; caps?: Record<string, unknown>; escrow?: Record<string, unknown>;
     jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
-    supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean;
+    supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean; allSupplied?: boolean;
     marketEnabled?: boolean;
     questCredits?: readonly { period: 'daily' | 'weekly'; credits: number }[];
     labBatch?: LabOrder | null; storyBatch?: LabOrder | null; offlineCapHours?: number;
@@ -409,6 +409,20 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       <button type="button" aria-pressed={focus === 'supplies'} onClick={() => onFocusChange('supplies')}><GameIcon name="contracts" size={16} />Снабжение</button>
     </div>;
     if (focus === 'supplies' && supplyGoal && development) {
+      if (development.allSupplied) return <section className="card colonyGuide colonyGuideComplete colonyNextStep" aria-labelledby={`${id}-title`}>
+        {focusControl}
+        <div className="colonyNextStepMain">
+          <div className="colonyNextStepHeading">
+            <span className="onboardingEyebrow">Снабжение колонии</span>
+            <h2 id={`${id}-title`}>Все проекты завершены</h2>
+          </div>
+          <button type="button" className="action secondary colonyNextStepAction" disabled={locked}
+            onClick={() => onAction(allResearched ? 'production' : 'research')}>
+            {allResearched ? 'К производству' : 'К исследованиям'}<GameIcon name="arrow" size={16} />
+          </button>
+        </div>
+        {journal}
+      </section>;
       const stage = supplyGoal.completed ? null : supplyGoal.stages[supplyGoal.stageIndex];
       const budget = goalBudget({ cost: supplyGoal.remaining, ...development, buildings, partialDelivery: true });
       const preparingParts = !budget.deliverable && (budget.missing.parts ?? 0) > 0 && development.supplyUnlocked !== false;

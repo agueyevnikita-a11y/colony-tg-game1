@@ -28,6 +28,10 @@ import { ColonyWelcome } from '@/components/ColonyWelcome';
 import { SupportContact } from '@/components/SupportContact';
 import { MinePayback } from '@/components/MinePayback';
 import { minuteStory } from '@/lib/game/minute-story';
+import { AddressJournal } from '@/components/AddressJournal';
+import { addressStory } from '@/lib/game/address-story';
+import { useSupplyTarget } from '@/lib/client/use-supply-target';
+import { upgradeTarget, type SupplyTarget } from '@/lib/game/supply-targets';
 import { MinuteJournal } from '@/components/MinuteJournal';
 import { ColonyGuide } from '@/components/ColonyGuide';
 import { ColonyGuideEntry } from '@/components/ColonyGuideEntry';
@@ -199,9 +203,10 @@ export default function Home() {
   const invoiceOpening = useRef(false);
   const navigationToTop = useRef(false);
   const [guideNavigationVersion, setGuideNavigationVersion] = useState(0);
+  const addressRef = useRef<HTMLDetailsElement>(null);
   const stationRef = useRef<HTMLDetailsElement>(null);
   const journalRef = useRef<HTMLDetailsElement>(null);
-  const guideNavigationPending = useRef<'journal' | 'station' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
+  const guideNavigationPending = useRef<'journal' | 'station' | 'address' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
   const publicCityRef = useRef<HTMLElement>(null);
   const colonyEventsRef = useRef<HTMLDivElement>(null);
   const contractsRef = useRef<HTMLDivElement>(null);
@@ -242,12 +247,15 @@ export default function Home() {
     tab === 'city' && subsections.city === 'contracts' && supplyView === 'projects',
     tab === 'build' && subsections.build === 'expeditions');
   const stationStory = game ? minuteStory(game) : null;
+  const hasAddress = stationStory?.complete && !!addressStory(game);
   const selectedSupplyKey = supplyFocus.owner === planOwner ? supplyFocus.key : null;
   const selectedSupply = supplyProjects.find(project => project.id === selectedSupplyKey)
     ?? supplyProjects.find(project => project.started && !project.completed)
     ?? (stationStory && !stationStory.complete ? supplyProjects.find(project => project.id === 'polar_lab') : undefined)
     ?? supplyProjects.find(project => !project.completed) ?? supplyProjects[0];
   const plannedResearchKey = researchTarget.owner === planOwner ? researchTarget.key : null;
+  const comparison = useSupplyTarget(planOwner, game, plannedResearchKey);
+  const canCompare = game?.supplyProjects?.available && game.supplyProjects.unlocked && supplyProjects.some(p => !p.completed);
   const scienceSupply = game?.supplyProjects?.available ? currentScienceSupply(supplyProjects, selectedSupply?.id) : null;
   const researchScienceGoal = nextResearchScienceGoal(game?.research?.catalog ?? [], game?.research?.completed ?? [],
     plannedResearchKey, game?.research?.active?.research_key);
@@ -460,11 +468,11 @@ export default function Home() {
   useEffect(() => {
     const target = guideNavigationPending.current;
     if (inspectorOpen && target === 'map') { guideNavigationPending.current = null; return; }
-    const refs = { station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
+    const refs = { address: addressRef, station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
     const element = target === 'picker' ? contractsRef.current?.querySelector<HTMLDetailsElement>('.supplyPicker') : target ? refs[target].current : null;
     if (element) {
       guideNavigationPending.current = null;
-      if (target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
+      if (target === 'address' || target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
       element.setAttribute('tabindex', '-1');
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -492,7 +500,7 @@ export default function Home() {
     if (action === 'build_lab') return beginPlacement('research_lab');
     if (action === 'build_logistics') return beginPlacement('logistics');
     if (action === 'build_expedition_center') return beginPlacement('expedition_center');
-    if (action === 'journal' || action === 'station') {
+    if (action === 'journal' || action === 'station' || action === 'address') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = action;
@@ -539,8 +547,8 @@ export default function Home() {
     } else if (action === 'contracts') {
       setSupplyView('contracts');
       showSection('city', 'contracts'); guideNavigationPending.current = 'contracts';
-    } else if (action === 'supplies' || action === 'polar_lab' || action === 'supply_picker') {
-      if (action === 'polar_lab') chooseSupplyProject('polar_lab');
+    } else if (action === 'supplies' || action === 'supply_picker' || supplyProjects.some(item => item.id === action)) {
+      if (action !== 'supplies' && action !== 'supply_picker') chooseSupplyProject(action);
       setSupplyView('projects');
       showSection('city', 'contracts'); guideNavigationPending.current = action === 'supply_picker' ? 'picker' : 'contracts';
     } else if (action === 'upgrade_hq') {
@@ -600,6 +608,20 @@ export default function Home() {
       setInspectorOpen(!!building);
     }
     setGuideNavigationVersion((version) => version + 1);
+  }
+
+  function compareTarget(id: string) {
+    comparison.onSelectTarget(id);
+    navigateGuide('supply_picker');
+  }
+
+  function openSupplyTarget(target: SupplyTarget) {
+    if (!comparison.targets.some(item => item.id === target.id)) return;
+    if (target.kind === 'research') return navigateGuide('research:' + target.key);
+    if (target.kind === 'build') return beginPlacement(target.key);
+    navigateGuide('map');
+    setSelectedBuildingId(target.key);
+    setInspectorOpen(true);
   }
 
   function constructionNotice(target: string) {
@@ -1159,12 +1181,15 @@ export default function Home() {
               ...flightProgress, marketEnabled: game.flags?.market, labBatch, storyBatch,
               questCredits: story?.expenses || flightProgress.needsLogistics ? questCreditOffers(game, Date.now()) : undefined, offlineCapHours: game.offlineCapHours,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
-              supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
+              supplyGoal: game.supplyProjects?.available ? selectedSupply : null, allSupplied: supplyProjects.length > 0 && supplyProjects.every(p => p.completed),
+              supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
         onClaim={async () => { try { await api('/api/game/tutorial/claim'); } catch (error) { setMessage(''); throw error; } }} />}
 
       {tab === 'city' && subsections.city === 'map' && !editingMap &&
-        <MinuteJournal journalRef={stationRef} key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />}
+        <><MinuteJournal hasAddress={hasAddress} journalRef={stationRef} key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />
+          {hasAddress && <AddressJournal journalRef={addressRef} key={'address:' + planOwner}
+            game={game} busy={busy} onAction={navigateGuide} />}</>}
 
       {tab === 'city' && <>
         {subsections.city === 'map' && <div data-section-panel="city-map">
@@ -1257,6 +1282,8 @@ export default function Home() {
               <ResourceShortage cost={placementCost} resources={s} />
               {queueBlocked && <p role="status">Все места в очереди заняты ({queue.count}/{queue.limit}).</p>}
               {(queueBlocked || !placementCost) && <button type="button" className="miniButton" disabled={busy} onClick={() => void refresh()}>Обновить</button>}
+              {canCompare && placementType && !decorPlacementType && Object.keys(placementBudget.missing).length > 0 &&
+                <button type="button" className="miniButton" disabled={busy} onClick={() => compareTarget('build:' + placementType)}>Сравнить проекты</button>}
               {placementBudget.missing.credits && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide(earnings.action)}>{earnings.label}</button>}
               {placementBudget.missing.ore && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide('building:mine')}>К шахте</button>}
               {placementBudget.missing.parts && <button type="button" className="miniButton" disabled={busy} onClick={() => navigateGuide('production')}>К цехам</button>}
@@ -1311,6 +1338,8 @@ export default function Home() {
                   {upgradeNeeds.storageLimits.some(limit => limit.required > limit.capacity) && <button type="button" className="miniButton" onClick={() => navigateGuide(hasWarehouse ? 'building:warehouse' : 'warehouse')}>{hasWarehouse ? 'Открыть склад' : 'Найти склад'}</button>}
                   {upgradeNeeds.storageLimits.some(limit => limit.reserved > 0) && <button type="button" className="miniButton" onClick={() => navigateGuide('sales')}>Мои продажи</button>}
                 </div> : upgradeBlocked && <div className="buildNudge">
+                  {canCompare && <button type="button" className="miniButton" disabled={busy}
+                    onClick={() => compareTarget(upgradeTarget(selectedBuilding.id, upgrade.level))}>Сравнить проекты</button>}
                   {upgradeNeeds.missing.parts && <button type="button" className="miniButton" onClick={() => navigateGuide('production')}>К цехам</button>}
                   {upgradeNeeds.missing.credits && <button type="button" className="miniButton" onClick={() => navigateGuide(earnings.action)}>{earnings.label}</button>}
                   {upgradeNeeds.missing.ore && selectedBuilding.type !== 'mine' && <button type="button" className="miniButton" onClick={() => navigateGuide('building:mine')}>К шахте</button>}
@@ -1406,6 +1435,8 @@ export default function Home() {
           state={game.supplyProjects} resources={s} queuedParts={(game.activeJobs ?? []).reduce((total: number, job: any) => total + Number(job.parts_reward), 0)} ownerKey={planOwner} selectedProjectKey={cargo.cargoDraft?.projectKey ?? selectedSupply?.id ?? ''}
           onSelectProject={key => { cargo.cancel(); chooseSupplyProject(key); }} busy={busy}
           game={game} cargoDraft={cargo.cargoDraft} onReturnToCargo={() => { cargo.resume(); navigateGuide('expeditions'); }}
+          {...comparison} targets={canCompare ? comparison.targets : undefined} onOpenTarget={openSupplyTarget}
+          onAddress={hasAddress ? () => navigateGuide('address') : undefined}
           onJournal={stationStory ? () => navigateGuide('station') : undefined}
           onAction={async body => {
             if (body.action === 'claim' && !cargo.cargoDraft && selectedSupply && !selectedSupplyKey) chooseSupplyProject(selectedSupply.id);
@@ -1481,6 +1512,7 @@ export default function Home() {
           focusResearchVersion={researchFocusVersion}
           plannedResearchKey={plannedResearchKey}
           productionBuildings={game.buildings ?? []} selectedProductionBuildingId={selectedBuildingId}
+          onCompareProjects={canCompare ? key => compareTarget('research:' + key) : undefined}
           scienceSupply={scienceSupply}
           onScienceSupply={projectKey => {
             if (!game.supplyProjects?.available || !currentScienceSupply(supplyProjects.filter(project => project.id === projectKey))) return;
