@@ -11,6 +11,10 @@ import { quoteFoundry, availableFoundryLinks, availableFoundryRecipes, foundryQu
 import { DECOR_CATALOG, decorByType, decorRequirements } from '@/lib/game/decor';
 import { ARTIFACTS, EXPEDITION_EVENTS, artifactByRoll, expeditionByKey, expeditionSlots } from '@/lib/game/expeditions';
 import { quoteExpeditionSettlement } from '@/lib/game/expedition-quote';
+import {
+  SUPPLY_PROJECTS, SUPPLY_PROJECT_REQUIRED_HQ, SUPPLY_PROJECT_RESOURCES,
+  parseSupplyProjectRequest, remainingSupplyRequirements,
+} from '@/lib/game/supply-projects';
 
 const PASSIVE_RESOURCES = ['ore', 'energy', 'credits', 'science'];
 const CONTRACT_PERIOD = 6 * 3600 * 1000;
@@ -18,7 +22,6 @@ const CONTRACT_PERIOD = 6 * 3600 * 1000;
 const availableResearch = RESEARCH_TREE.filter(item =>
   (item.branch !== 'exploration' || ['expedition_protocols', 'signal_analysis'].includes(item.key))
   && item.unlockFeature !== 'market' && item.key !== 'archive_network');
-const unavailableBuildings = new Set(['logistics']);
 const survey = expeditionByKey('local_survey');
 
 // The introductory survey always finds a probe, so the player can practise a choice.
@@ -67,6 +70,28 @@ function researchCatalog(game, completed) {
   };
 }
 
+function supplyProgress(definition, stageIndex, delivered = { ore: 0, energy: 0, parts: 0 }, completedAt = null) {
+  const completed = stageIndex === definition.stages.length;
+  const remaining = completed ? { ore: 0, energy: 0, parts: 0 }
+    : remainingSupplyRequirements(definition.stages[stageIndex].requirements, delivered);
+  return {
+    stageIndex, delivered, remaining, completed, completedAt,
+    ready: !completed && SUPPLY_PROJECT_RESOURCES.every(resource => remaining[resource] === 0),
+    started: stageIndex > 0 || SUPPLY_PROJECT_RESOURCES.some(resource => delivered[resource] > 0),
+  };
+}
+
+function supplyCatalog(game) {
+  const centers = game.buildings.filter(b => b.type === 'logistics');
+  const center = centers.find(b => b.status === 'active') ?? centers.find(b => b.status === 'upgrading') ?? centers[0];
+  const lockReason = game.state.hq_level < SUPPLY_PROJECT_REQUIRED_HQ ? 'hq' : center?.status !== 'active' ? 'logistics' : null;
+  game.supplyProjects = {
+    available: true, requiredHq: SUPPLY_PROJECT_REQUIRED_HQ, unlocked: lockReason === null, lockReason,
+    logistics: center ? { status: center.status, completesAt: center.completes_at ?? null } : null,
+    projects: game.supplyProjects?.projects ?? SUPPLY_PROJECTS.map(item => ({ ...structuredClone(item), ...supplyProgress(item, 0) })),
+  };
+}
+
 // One isolated session. Only game rules, no imports from the server, Telegram or persistence.
 export function createTutorialDemo(time = Date.now()) {
   let now = time;
@@ -74,6 +99,7 @@ export function createTutorialDemo(time = Date.now()) {
   const stamp = (delta = 0) => new Date(now + 1000 * delta).toISOString();
   const subscribers = new Set();
   const receipts = new Map();
+  const supplyReceipts = new Map();
   const flights = new Map();
   const fractional = { ore: 0, energy: 0, credits: 0, science: 0 };
   const id = (prefix, items) => items.some(x => x.id === prefix) ? prefix + '-' + (++serial) : prefix;
@@ -136,7 +162,7 @@ export function createTutorialDemo(time = Date.now()) {
       type, ...cfg, unlockedByResearch: !cfg.unlockResearch || completed.has(cfg.unlockResearch),
       researchRequirementName: researchByKey(cfg.unlockResearch)?.name ?? null,
     }));
-    game.catalog = catalog(BUILDINGS).filter(item => !unavailableBuildings.has(item.type));
+    game.catalog = catalog(BUILDINGS);
     game.decorCatalog = catalog(DECOR_CATALOG);
     for (const b of game.buildings) {
       const level = b.level + 1;
@@ -148,6 +174,7 @@ export function createTutorialDemo(time = Date.now()) {
       } : null;
     }
     researchCatalog(game, completed);
+    supplyCatalog(game);
     const step = s.tutorial_step;
     const done = step >= TUTORIAL_STEPS.length;
     const conditionMet = tutorialConditionMet(step, s, game.buildings, game.stats);
@@ -382,6 +409,44 @@ export function createTutorialDemo(time = Date.now()) {
     return result;
   }
 
+  function supplyAction(request) {
+    const { projectKey, definitionVersion, expectedStage } = request;
+    const definition = SUPPLY_PROJECTS.find(item => item.id === projectKey);
+    const project = game.supplyProjects.projects.find(item => item.id === projectKey);
+    guard(!project.completed, 'Этот проект уже завершён. Повторная награда недоступна.');
+    guard(definitionVersion === definition.version && expectedStage === project.stageIndex,
+      'Условия или этап проекта изменились. Обнови проект перед действием.');
+    if (request.action === 'deliver') {
+      guard(game.state.hq_level >= SUPPLY_PROJECT_REQUIRED_HQ, 'Для поставок нужен центр колонии ур. ' + SUPPLY_PROJECT_REQUIRED_HQ);
+      guard(game.supplyProjects.unlocked, 'Для поставок нужен работающий логистический центр. Прогресс проекта сохранён.');
+      guard(!project.ready, 'Все ресурсы этапа доставлены. Сначала получи награду.');
+      const { resource, amount } = request;
+      const accepted = Math.min(amount, project.remaining[resource]);
+      guard(accepted > 0, 'Этот ресурс для этапа уже доставлен. Выбери другой.');
+      const shortage = accepted - game.state[resource];
+      const unit = resource === 'ore' ? 'руды' : resource === 'energy' ? 'энергии' : 'деталей';
+      guard(shortage <= 0, 'Для этой поставки не хватает ' + shortage + ' ' + unit);
+      apply({ [resource]: accepted }, -1);
+      const delivered = { ...project.delivered, [resource]: project.delivered[resource] + accepted };
+      Object.assign(project, supplyProgress(definition, expectedStage, delivered));
+      return {
+        projectKey, definitionVersion, stageIndex: expectedStage, resource, requested: amount, accepted,
+        delivered: { ...delivered }, remaining: { ...project.remaining }, ready: project.ready,
+      };
+    }
+
+    // An upgrade can pause deliveries, but it never holds up a fully paid reward.
+    guard(project.ready, 'Сначала доставь все ресурсы текущего этапа');
+    const reward = definition.stages[expectedStage].reward;
+    const { cosmeticIds, ...payout } = reward;
+    apply(payout, 1, { reward: true });
+    for (const cosmeticId of cosmeticIds) apply({ cosmeticId });
+    const stageIndex = expectedStage + 1;
+    const completed = stageIndex === definition.stages.length;
+    Object.assign(project, supplyProgress(definition, stageIndex, undefined, completed ? stamp() : null));
+    return { projectKey, definitionVersion, claimedStage: expectedStage, stageIndex, completed, reward: structuredClone(reward) };
+  }
+
   function perform(url, body = {}) {
     const s = game.state;
     const b = game.buildings.find(b => b.id === body.buildingId);
@@ -417,7 +482,6 @@ export function createTutorialDemo(time = Date.now()) {
       case '/api/game/build': {
         checkCell();
         checkBuild();
-        guard(!unavailableBuildings.has(type), 'Это здание доступно в полной версии игры.');
         const cfg = BUILDINGS[type];
         guard(Object.hasOwn(BUILDINGS, type) && type !== 'hq' && s.hq_level >= cfg.unlockHq
           && (!cfg.unlockResearch || game.research.completed.includes(cfg.unlockResearch)), 'Это здание пока закрыто.');
@@ -503,6 +567,14 @@ export function createTutorialDemo(time = Date.now()) {
   }
 
   async function api(url, body) {
+    const supply = url === '/api/game/supply-projects' ? parseSupplyProjectRequest(body) : null;
+    const fingerprint = supply && JSON.stringify(supply);
+    const prior = supply && supplyReceipts.get(supply.requestId);
+    if (prior) {
+      guard(prior.fingerprint === fingerprint, 'Номер поставки уже использован для другого действия');
+      clearReport();
+      return { ...game, ok: true, result: structuredClone(prior.result) };
+    }
     const requestId = url === '/api/game/foundry/start' && body?.requestId;
     if (requestId && receipts.has(requestId)) {
       clearReport();
@@ -513,12 +585,13 @@ export function createTutorialDemo(time = Date.now()) {
     game.returnReport = null;
     let result;
     try {
-      result = perform(url, body);
+      result = supply ? supplyAction(supply) : perform(url, body);
       settle();
     } catch (error) {
       game = previous;
       throw error;
     }
+    if (supply) supplyReceipts.set(supply.requestId, { fingerprint, result: structuredClone(result) });
     publish();
     if (requestId) receipts.set(requestId, result);
     return { ok: true, result, ...game };

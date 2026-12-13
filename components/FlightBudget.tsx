@@ -19,10 +19,22 @@ type Props = {
 
 const amount = (n: number) => n.toLocaleString('ru-RU');
 
+export function QuestCreditOffers({ offers, busy, onAction }: Pick<Props, 'offers' | 'busy' | 'onAction'>) {
+  const ready = offers?.filter(item => item.credits > 0);
+  if (!ready?.length) return null;
+  return <div className="flightOffers">
+    <span>Перед продажей руды проверь награды за задания.</span>
+    {ready.map(item => <button key={item.period} type="button" className="miniButton" disabled={busy}
+      onClick={() => onAction(item.period)}>
+      {item.period === 'weekly' ? 'Неделя' : 'Сегодня'} <GameAmount resource="credits">+{amount(item.credits)}</GameAmount>
+      <GameIcon name="arrow" size={14} />
+    </button>)}
+  </div>;
+}
+
 export function FlightBudget({ plan, credits, stock, offers, parallel, goal, busy, onAction }: Props) {
   if (!Number.isFinite(credits) || credits < 0) return null;
   const gap = Math.max(0, plan.credits - credits);
-  const ready = gap ? offers?.filter(item => item.credits > 0) : undefined;
   const canStart = parallel && Number(stock.ore) >= parallel.ore && Number(stock.energy) >= parallel.energy;
   return <div className="flightBudget">
     {parallel && goal && canStart && <div className="flightBatch">
@@ -31,14 +43,7 @@ export function FlightBudget({ plan, credits, stock, offers, parallel, goal, bus
       <button type="button" className="miniButton" disabled={busy} onClick={() => onAction('production')}>
         Рассчитать плавку<GameIcon name="arrow" size={14} /></button>
     </div>}
-    {!!ready?.length && <div className="flightOffers">
-      <span>Перед продажей руды проверь награды за задания.</span>
-      {ready.map(item => <button key={item.period} type="button" className="miniButton" disabled={busy}
-        onClick={() => onAction(item.period)}>
-        {item.period === 'weekly' ? 'Неделя' : 'Сегодня'} <GameAmount resource="credits">+{amount(item.credits)}</GameAmount>
-        <GameIcon name="arrow" size={14} />
-      </button>)}
-    </div>}
+    {gap > 0 && <QuestCreditOffers offers={offers} busy={busy} onAction={onAction} />}
     <details className="gameDetails flightLedger">
       <summary><span>До первой разведки</span><span>{gap ? 'Ещё ' + amount(gap) + ' кр.' : 'Кредитов хватает'}</span></summary>
       <div className="flightRows">

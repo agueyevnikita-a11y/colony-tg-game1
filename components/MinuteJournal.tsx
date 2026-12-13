@@ -4,15 +4,15 @@ import { GameIcon } from '@/components/GameIcon';
 import { minuteStory, type MinuteGame } from '@/lib/game/minute-story';
 import '@/app/minute-journal.css';
 
-type Props = { game: MinuteGame; busy: boolean; onAction: (action: string) => void };
+type Props = { journalRef?: React.Ref<HTMLDetailsElement>; game: MinuteGame; busy: boolean; onAction: (action: string) => void };
 
-export function MinuteJournal({ game, busy, onAction }: Props) {
+export function MinuteJournal({ game, busy, onAction, journalRef }: Props) {
   const story = minuteStory(game);
   if (!story) return null;
   const action = story.next?.action;
   const headline = story.complete ? 'Сверка завершена' : story.module ? 'Кто ответил с поверхности?'
     : story.camp ? 'Часы бура шли точно' : 'Куда пропала минута?';
-  return <details className="gameDetails minuteJournal">
+  return <details className="gameDetails minuteJournal" ref={journalRef}>
     <summary>
       <svg viewBox="0 0 42 36" width="42" height="36" fill="none" stroke="currentColor"
         strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -20,7 +20,7 @@ export function MinuteJournal({ game, busy, onAction }: Props) {
         <path d="M18 8v2m0 16v2M8 18h2m8-5v5l-4 3" />
         <path d="M22 18h3l2-5 3 10 3-10 2 5h5" stroke="#efcb8c" />
       </svg>
-      <span><small>Минута до высадки</small>{headline}</span>
+      <span><small>Минута до высадки · {story.complete ? 3 : story.module ? 2 : story.camp ? 1 : 0}/3</small>{headline}</span>
     </summary>
     <div className="minuteLog">
       <p><strong>Диспетчер</strong>Пилот передал позывной в момент посадки. Бур записал его на минуту раньше. Чьи часы соврали?</p>
@@ -34,6 +34,10 @@ export function MinuteJournal({ game, busy, onAction }: Props) {
         </div>
         <p><strong>Пилот</strong>Теперь вспомнил. Так маяк отвечал на наш запрос. Четвёртый удар означал «Площадка свободна».</p>
       </>}
+      {story.complete && game.supplyProjects?.available && game.supplyProjects.projects.some(item => !item.completed) &&
+        <button type="button" className="miniButton" disabled={busy} onClick={() => onAction('supply_picker')}>
+          Выбрать следующий проект<GameIcon name="arrow" size={16} />
+        </button>}
       {story.next && <div className="minuteNext">
         <p>{story.next.note}</p>
         {action && <button className="miniButton" type="button" disabled={busy} onClick={() => onAction(action.id)}>

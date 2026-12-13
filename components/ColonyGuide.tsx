@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { BuildingArt } from '@/components/BuildingArt';
-import { FlightBudget } from '@/components/FlightBudget';
+import { FlightBudget, QuestCreditOffers } from '@/components/FlightBudget';
 import { SignalJournal } from '@/components/SignalJournal';
 import { signalPlan, type FlightProgress } from '@/lib/game/signal-plan';
 import { collectableFoundryJobs } from '@/lib/game/foundry';
@@ -415,7 +415,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       return <section className="card colonyGuide colonyGuideComplete colonyNextStep" aria-labelledby={`${id}-title`}>
         {focusControl}
         <div className="colonyNextStepMain"><div className="colonyNextStepHeading"><span className="onboardingEyebrow">{supplyGoal.name} · {supplyGoal.completed ? 'Завершён' : `Этап ${supplyGoal.stageIndex + 1}/${supplyGoal.stages.length}`}</span><h2 id={`${id}-title`}>{supplyGoal.completed ? 'Выбери следующую цель колонии' : supplyGoal.ready ? 'Награда этапа готова' : stage?.name ?? 'Продолжи проект снабжения'}</h2></div>
-          <button type="button" className="action secondary colonyNextStepAction" disabled={locked} onClick={() => onAction(preparingParts && !supplyGoal.ready && !supplyGoal.completed ? 'production' : 'supplies')}>{supplyGoal.completed ? 'Выбрать проект' : supplyGoal.ready ? 'К награде этапа' : preparingParts ? 'К производству' : 'К поставке'}<GameIcon name="arrow" size={16} /></button>
+          <button type="button" className="action secondary colonyNextStepAction" disabled={locked} onClick={() => onAction(supplyGoal.completed ? 'supply_picker' : preparingParts && !supplyGoal.ready ? 'production' : 'supplies')}>{supplyGoal.completed ? 'Выбрать проект' : supplyGoal.ready ? 'К награде этапа' : preparingParts ? 'К производству' : 'К поставке'}<GameIcon name="arrow" size={16} /></button>
         </div>
         {stage && <div className="colonyGoalReward"><span>Награда этапа</span><strong>{(['credits', 'science', 'crystals'] as const).filter(resource => stage.reward[resource] > 0).map(resource => <GameAmount key={resource} resource={resource}>{stage.reward[resource].toLocaleString('ru-RU')}</GameAmount>)}{stage.reward.cosmeticIds.length > 0 && <span><GameIcon name="trophy" size={14} />Памятный титул</span>}</strong></div>}
         {!supplyGoal.completed && !supplyGoal.ready && <><GoalNeeds budget={budget} partial onAction={onAction} buildings={buildings} />{development.supplyUnlocked === false && <p className="colonyGoalStorage">Нужны работающий логистический центр и база ур. 3.</p>}
@@ -457,9 +457,10 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       nextWhy = 'Сравни показания буров на разных участках. Заодно шахты начнут добывать на 7% больше руды.';
     }
     const batch = nextAction === 'build_lab' ? development?.labBatch : null;
-    const storyBatch = mining || flightBase || nextAction === 'build_expedition_center' ? development?.storyBatch : null;
+    const newCenter = nextAction === 'build_expedition_center' || nextAction === 'build_logistics';
+    const storyBatch = mining || flightBase || newCenter ? development?.storyBatch : null;
     const labCost = BUILDINGS.research_lab.baseBuildCost;
-    if (budget && (nextAction === 'build_lab' || flightBase || nextAction === 'build_expedition_center' || nextAction === 'expeditions')) {
+    if (budget && (nextAction === 'build_lab' || flightBase || newCenter || nextAction === 'expeditions')) {
       const queued = partsArrival(budget.missing.parts ?? 0, buildings, development);
       if (budget.storageLimits.length) {
         const expand = budget.storageLimits.some(limit => limit.required > limit.capacity);
@@ -540,6 +541,8 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <p className="colonyGoalStorage goalFunded">{nextAction === 'build_lab' ? 'Все ресурсы для стройки на складе.' : mining ? 'Науки, деталей и кредитов хватает для запуска.' : 'Науки и кредитов хватает для запуска.'}</p>}
       {budget && <GoalNeeds budget={budget} onAction={onAction} buildings={buildings} labBatch={batch}
         storageResearch={catalog.find(item => item.key === 'compact_storage' && !completedSet.has(item.key))} />}
+      {nextAction === 'build_logistics' && !!budget?.missing.credits &&
+        <QuestCreditOffers offers={development?.questCredits} busy={locked} onAction={onAction} />}
       {expenses && development && <FlightBudget plan={expenses} credits={Number(development.resources.credits)}
         offers={development.questCredits} busy={locked} onAction={onAction}
         parallel={currentResearch || protocols || hq?.status === 'upgrading' ? development.storyBatch : null}

@@ -27,6 +27,7 @@ import { InviteEntry, PublicAccessNotice } from '@/components/ColonyAccess';
 import { ColonyWelcome } from '@/components/ColonyWelcome';
 import { SupportContact } from '@/components/SupportContact';
 import { MinePayback } from '@/components/MinePayback';
+import { minuteStory } from '@/lib/game/minute-story';
 import { MinuteJournal } from '@/components/MinuteJournal';
 import { ColonyGuide } from '@/components/ColonyGuide';
 import { ColonyGuideEntry } from '@/components/ColonyGuideEntry';
@@ -56,7 +57,7 @@ import { goalBudget } from '@/lib/game/goal-budget';
 import { questCreditOffers } from '@/lib/game/mission-readiness';
 import { signalPlan } from '@/lib/game/signal-plan';
 import { ShiftReport, useShiftReport } from '@/components/ShiftReport';
-import { alloyPlan, labPlan } from '@/lib/game/lab-budget';
+import { alloyPlan, labPlan, type LabOrder } from '@/lib/game/lab-budget';
 import { LabSpendingNotice } from '@/components/LabSpendingNotice';
 import { buildTimeSec } from '@/lib/game/economy';
 import { PRODUCTS } from '@/lib/game/config';
@@ -70,6 +71,7 @@ import { parsePremiumHold, premiumHoldConfirmed, type PremiumHold } from '@/lib/
 import { usePremiumPurchaseHold } from '@/lib/client/use-premium-purchase-hold';
 import { recoverShopPurchases } from '@/lib/client/shop-recovery';
 import { APP_VERSION } from '@/lib/version';
+import { useCargoTransfer } from '@/lib/client/use-cargo-transfer';
 import { useGameConnection } from '@/lib/client/use-game-connection';
 import { useCompletionRefresh } from '@/lib/client/use-completion-refresh';
 import { useMissionReadiness } from '@/lib/client/use-mission-readiness';
@@ -183,7 +185,7 @@ export default function Home() {
   const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('contracts');
   const [supplyFocus, setSupplyFocus] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
   const linkRequestId = useRef(0);
-  const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number } | null>(null);
+  const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number; cycles?: number } | null>(null);
   const [requestedProductionQueue, setRequestedProductionQueue] = useState<{ owner: string; buildingId: string; requestId: number } | null>(null);
   const productionQueueVersion = useRef(0);
   const productionPanelRef = useRef<HTMLDivElement>(null);
@@ -197,8 +199,9 @@ export default function Home() {
   const invoiceOpening = useRef(false);
   const navigationToTop = useRef(false);
   const [guideNavigationVersion, setGuideNavigationVersion] = useState(0);
+  const stationRef = useRef<HTMLDetailsElement>(null);
   const journalRef = useRef<HTMLDetailsElement>(null);
-  const guideNavigationPending = useRef<'journal' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
+  const guideNavigationPending = useRef<'journal' | 'station' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
   const publicCityRef = useRef<HTMLElement>(null);
   const colonyEventsRef = useRef<HTMLDivElement>(null);
   const contractsRef = useRef<HTMLDivElement>(null);
@@ -235,9 +238,14 @@ export default function Home() {
     setCrystalPurchaseChecks(next);
   }
   const supplyProjects = (game?.supplyProjects?.projects ?? []) as SupplyProjectState[];
+  const cargo = useCargoTransfer(planOwner, game?.expeditions?.runs,
+    tab === 'city' && subsections.city === 'contracts' && supplyView === 'projects',
+    tab === 'build' && subsections.build === 'expeditions');
+  const stationStory = game ? minuteStory(game) : null;
   const selectedSupplyKey = supplyFocus.owner === planOwner ? supplyFocus.key : null;
   const selectedSupply = supplyProjects.find(project => project.id === selectedSupplyKey)
     ?? supplyProjects.find(project => project.started && !project.completed)
+    ?? (stationStory && !stationStory.complete ? supplyProjects.find(project => project.id === 'polar_lab') : undefined)
     ?? supplyProjects.find(project => !project.completed) ?? supplyProjects[0];
   const plannedResearchKey = researchTarget.owner === planOwner ? researchTarget.key : null;
   const scienceSupply = game?.supplyProjects?.available ? currentScienceSupply(supplyProjects, selectedSupply?.id) : null;
@@ -452,18 +460,18 @@ export default function Home() {
   useEffect(() => {
     const target = guideNavigationPending.current;
     if (inspectorOpen && target === 'map') { guideNavigationPending.current = null; return; }
-    const refs = { journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
-    const element = target ? refs[target].current : null;
+    const refs = { station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
+    const element = target === 'picker' ? contractsRef.current?.querySelector<HTMLDetailsElement>('.supplyPicker') : target ? refs[target].current : null;
     if (element) {
       guideNavigationPending.current = null;
-      if (target === 'journal' && journalRef.current) journalRef.current.open = true;
+      if (target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
       element.setAttribute('tabindex', '-1');
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
   }, [tab, subsections, guideNavigationVersion, inspectorOpen]);
 
-  function navigateGuide(action: string) {
+  function navigateGuide(action: string, order?: LabOrder) {
     clearProductionQueueFocus();
     setArtifactExpedition(null);
     setArtifactCollection(null);
@@ -484,21 +492,21 @@ export default function Home() {
     if (action === 'build_lab') return beginPlacement('research_lab');
     if (action === 'build_logistics') return beginPlacement('logistics');
     if (action === 'build_expedition_center') return beginPlacement('expedition_center');
-    if (action === 'journal') {
+    if (action === 'journal' || action === 'station') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
-      guideNavigationPending.current = 'journal';
+      guideNavigationPending.current = action;
     } else if (action === 'map') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = 'map';
-    } else if ((action === 'lab_batch' && labBatch) || (action === 'production' && storyBatch)) {
-      const batch = action === 'lab_batch' ? labBatch! : storyBatch!;
+    } else if ((action === 'planned_production' && order) || (action === 'lab_batch' && labBatch) || (action === 'production' && storyBatch)) {
+      const batch = order ?? (action === 'lab_batch' ? labBatch! : storyBatch!);
       setSelectedBuildingId(batch.buildingId);
       setRequestedProductionRecipe('standard_alloy');
-      setRequestedProductionLink({ buildingId: batch.buildingId, link: batch.link, request: ++linkRequestId.current });
+      setRequestedProductionLink({ buildingId: batch.buildingId, link: batch.link, request: ++linkRequestId.current, cycles: order?.cycles });
       showSection('city', 'production'); guideNavigationPending.current = 'production';
-    } else if (action === 'production' || action === 'first_smelt' || action === 'lab_batch') {
+    } else if (action === 'production' || action === 'planned_production' || action === 'first_smelt' || action === 'lab_batch') {
       setRequestedProductionLink(null);
       const foundry = (game?.buildings ?? []).find((building: any) => building.type === 'foundry' && building.status === 'active');
       if (foundry) setSelectedBuildingId(foundry.id);
@@ -531,10 +539,10 @@ export default function Home() {
     } else if (action === 'contracts') {
       setSupplyView('contracts');
       showSection('city', 'contracts'); guideNavigationPending.current = 'contracts';
-    } else if (action === 'supplies' || action === 'polar_lab') {
+    } else if (action === 'supplies' || action === 'polar_lab' || action === 'supply_picker') {
       if (action === 'polar_lab') chooseSupplyProject('polar_lab');
       setSupplyView('projects');
-      showSection('city', 'contracts'); guideNavigationPending.current = 'contracts';
+      showSection('city', 'contracts'); guideNavigationPending.current = action === 'supply_picker' ? 'picker' : 'contracts';
     } else if (action === 'upgrade_hq') {
       const center = (game?.buildings ?? []).find((building: any) => building.type === 'hq');
       if (center) setSelectedBuildingId(center.id);
@@ -1068,6 +1076,7 @@ export default function Home() {
   const marketLocked = game.unlocks?.market?.unlocked === false;
   const expeditionsLocked = game.unlocks?.expeditions?.unlocked === false;
   const flightProgress = {
+    needsLogistics: stationStory?.next?.action?.id === 'build_logistics',
     expeditionsEnabled: game.flags?.expeditions, expeditions: game.expeditions, expeditionsUnlocked: game.unlocks?.expeditions?.unlocked,
     flightsStarted: game.stats?.expeditions_started, flightsCompleted: game.stats?.expeditions_completed,
   };
@@ -1076,11 +1085,11 @@ export default function Home() {
     : undefined;
   const storyGoal = story?.workshopGoal;
   const workshop = {
-    jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
+    buildings: game.buildings ?? [], resources: s, jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
     partsCapacity: Number(game.caps?.parts) - Number(game.escrow?.parts ?? 0),
   };
   const storyBatch = storyGoal?.cost.parts
-    ? alloyPlan({ ...workshop, buildings: game.buildings ?? [], resources: s }, storyGoal.cost.parts)?.order : null;
+    ? alloyPlan(workshop, storyGoal.cost.parts)?.order : null;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
   const hasFoundry = (game.buildings ?? []).some((building: any) => building.type === 'foundry');
   const editingMap = Boolean(placementType || decorPlacementType || moveBuildingId || moveDecorId);
@@ -1148,14 +1157,14 @@ export default function Home() {
         focus={activeGuideFocus} onFocusChange={chooseGuideFocus} onPlanChange={chooseResearchTarget} colonyName={game.profile?.colony_name}
         development={{ resources: s, oreRate: productionResourceRates?.ore, scienceRate: game.scienceRate,
               ...flightProgress, marketEnabled: game.flags?.market, labBatch, storyBatch,
-              questCredits: story?.expenses ? questCreditOffers(game, Date.now()) : undefined, offlineCapHours: game.offlineCapHours,
+              questCredits: story?.expenses || flightProgress.needsLogistics ? questCreditOffers(game, Date.now()) : undefined, offlineCapHours: game.offlineCapHours,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
               supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
         onClaim={async () => { try { await api('/api/game/tutorial/claim'); } catch (error) { setMessage(''); throw error; } }} />}
 
       {tab === 'city' && subsections.city === 'map' && !editingMap &&
-        <MinuteJournal key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />}
+        <MinuteJournal journalRef={stationRef} key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />}
 
       {tab === 'city' && <>
         {subsections.city === 'map' && <div data-section-panel="city-map">
@@ -1394,14 +1403,19 @@ export default function Home() {
           { key: 'projects', label: 'Проекты', icon: 'build', badge: supplyProjects.filter(project => project.ready).length },
         ]} onChange={key => setSupplyView(key as 'projects' | 'contracts')} />
         <div hidden={supplyView !== 'projects'}><SupplyProjectsPanel key={planOwner}
-          state={game.supplyProjects} resources={s} queuedParts={(game.activeJobs ?? []).reduce((total: number, job: any) => total + Number(job.parts_reward), 0)} ownerKey={planOwner} selectedProjectKey={selectedSupply?.id ?? ''}
-          onSelectProject={chooseSupplyProject} busy={busy}
-          onAction={async body => { try { return await api('/api/game/supply-projects', body); } catch (error) { setMessage(''); throw error; } }}
+          state={game.supplyProjects} resources={s} queuedParts={(game.activeJobs ?? []).reduce((total: number, job: any) => total + Number(job.parts_reward), 0)} ownerKey={planOwner} selectedProjectKey={cargo.cargoDraft?.projectKey ?? selectedSupply?.id ?? ''}
+          onSelectProject={key => { cargo.cancel(); chooseSupplyProject(key); }} busy={busy}
+          game={game} cargoDraft={cargo.cargoDraft} onReturnToCargo={() => { cargo.resume(); navigateGuide('expeditions'); }}
+          onJournal={stationStory ? () => navigateGuide('station') : undefined}
+          onAction={async body => {
+            if (body.action === 'claim' && !cargo.cargoDraft && selectedSupply && !selectedSupplyKey) chooseSupplyProject(selectedSupply.id);
+            try { return await api('/api/game/supply-projects', body); } catch (error) { setMessage(''); throw error; }
+          }}
           onBuildLogistics={() => beginPlacement('logistics')}
           onUpgradeHq={() => navigateGuide('upgrade_hq')}
-          onProduction={() => { chooseGuideFocus('supplies'); navigateGuide('production'); }} onRefresh={() => { void refresh(); }}
+          onProduction={order => { chooseGuideFocus('supplies'); navigateGuide('planned_production', order); }} onRefresh={() => { void refresh(); }}
           researchGoal={researchScienceGoal} onResearch={key => navigateGuide(key ? `research:${key}` : 'research')}
-          onOpenCollection={() => { openSection('shop'); showSection('shop', 'collection'); }}
+          onOpenCollection={game.offlineDemo ? undefined : () => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>
         <div hidden={supplyView !== 'contracts'}><ContractsPanel key={planOwner}
           contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} storyGoal={story?.contractGoal} flightExpenses={story?.expenses} workshop={workshop} onMap={() => openSubsection('map')}
@@ -1513,6 +1527,9 @@ export default function Home() {
           completedResearch={game.research?.completed} researchGoal={researchScienceGoal}
           featureEnabled={game.flags?.expeditions !== false} busy={busy}
           accessUnlocked={!expeditionsLocked} artifactFocus={artifactExpeditionFocus}
+          supplyProjects={game.supplyProjects} selectedSupplyKey={selectedSupply?.id} requestedRun={cargo.requestedRun}
+          workshop={workshop} onBatch={order => navigateGuide('planned_production', order)}
+          onCargoSupply={plan => { cargo.prepare(plan); navigateGuide('supplies'); }}
           onArtifacts={(artifactId) => {
             navigateGuide('artifacts');
             if (artifactId) {

@@ -10,6 +10,7 @@ export type FlightProgress = {
   expeditionsUnlocked?: boolean;
   flightsStarted?: number | string;
   flightsCompleted?: number | string;
+  needsLogistics?: boolean;
 };
 
 export type SignalGoal = { name: string; cost: ResourceCost; kind: 'building' | 'research' };
@@ -56,7 +57,11 @@ export function signalPlan({ buildings, research, development, pinnedKey, now }:
   const followFlight = !plannedResearchKey && !followMine && flight.kind !== 'unavailable' && flight.kind !== 'done';
   let workshopGoal: SignalGoal | undefined;
   if (!research?.active) {
-    if (followFlight && flight.kind === 'build' && !center) {
+    if (flight.kind === 'done' && development?.needsLogistics && !plannedResearchKey && hqLevel >= 3
+      && !buildings.some(b => b.type === 'logistics')) {
+      const { name, baseBuildCost: cost } = BUILDINGS.logistics;
+      workshopGoal = { name, cost, kind: 'building' };
+    } else if (followFlight && flight.kind === 'build' && !center) {
       const { name, baseBuildCost: cost } = BUILDINGS.expedition_center;
       workshopGoal = { name, cost, kind: 'building' };
     } else if (completedSet.has('basic_theory') && research?.labStatus === 'active') {

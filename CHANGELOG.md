@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.33-beta.1 — Polar station
+- Forecast logistics stock after each affordable flight decision. Offer a foundry batch for missing parts and a temporary, editable shipment to make space for unclaimed cargo. Return to the same crew without replacing a saved project.
+- Carry logistics costs into the workshop, contracts and map. Preview the ore and energy needed for the next alloy batch before sending supplies. Filling a form never starts a job or sends resources.
+- Open the polar journal after each confirmed reward. Restore all three entries from existing progress and offer another unfinished project after the final entry.
+- Enable the logistics center and all nine supply stages in standalone play. Keep live prices, rewards, timers, access rules and database schema unchanged.
+- Compare four routes to the first camp. Exercise partial shipments, stored receipts, crew selection and the complete station story in automated tests.
+
 ## 1.14.32-beta.1 — First flight
 - Preview ore payback, storage pressure and the remaining HQ budget before confirming a second mine.
 - Show the unpaid costs of the first survey, available mission credits, simultaneous smelting and the impact of a contract on the construction reserve. Keep all existing prices, production rates and live rewards.

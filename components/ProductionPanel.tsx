@@ -26,7 +26,7 @@ type Props = {
   busy: boolean;
   selectedBuildingId?: string | null;
   selectedRecipe?: FoundryRecipeKey;
-  requestedLink?: { buildingId: string; link: FoundryLink; request: number } | null;
+  requestedLink?: { buildingId: string; link: FoundryLink; request: number; cycles?: number } | null;
   queueFocus?: { buildingId: string; requestId: number } | null;
   onQueueFocused?: (requestId: number, found: boolean) => void;
   unlockedRecipes?: string[];
@@ -183,7 +183,7 @@ export function ProductionPanel(props: Props) {
     const foundry = props.buildings.find(building => building.id === intent.buildingId && building.type === 'foundry' && building.status === 'active');
     if (!foundry) return;
     setSelectedId(foundry.id);
-    setRecipe('standard_alloy'); setMode('standard'); setCycles(1);
+    setRecipe('standard_alloy'); setMode('standard'); setCycles(intent.cycles ?? 1);
     setLink(availableFoundryLinks(foundry, props.buildings).includes(intent.link) ? intent.link : 'none');
     setLocalError('');
     // The map clears the previous intent before choosing again, so request numbers can repeat.

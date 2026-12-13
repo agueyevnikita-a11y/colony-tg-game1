@@ -187,10 +187,8 @@ test('demo time jumps do not backdate research bonuses and research unlocks appl
     assert.ok(!previous.research.catalog.some(item => item.key === key));
     await assert.rejects(study(key), /полной версии/);
   }
-  for (const type of ['logistics']) {
-    assert.ok(!previous.catalog.some(item => item.type === type));
-    await assert.rejects(call('build', { type, x: 4, y: 4 }), /полной версии/);
-  }
+  assert.ok(previous.catalog.some(item => item.type === 'logistics'));
+  await assert.rejects(call('build', { type: 'logistics', x: 4, y: 4 }), /закрыто/);
   assert.equal(getState(), previous, 'unavailable content never spends player resources');
   assert.ok(previous.research.catalog.every(item => item.prereqs.every(key => previous.research.catalog.some(entry => entry.key === key))));
   await assert.rejects(call('expedition/start', { expeditionKey: 'local_survey' }), /протоколы/i);
@@ -379,8 +377,16 @@ test('timing the first HQ3 upgrade depends on the evening mine, morning shipment
   });
 });
 
-test('two evening mines fund the first survey via either a refreshed parts contract or both ore contracts', async t => {
-  for (const byParts of [true, false]) await t.test(byParts ? 'sell spare parts' : 'sell ore', async () => {
+test('two evening mines fund the first survey and the polar camp via both contracts and probe choices', async t => {
+  // Minutes from returning to the city. Once in HQ3, only advance on the demo's five-minute grid.
+  const routes = [
+    { byParts: true, choice: 'decode', buildAt: 535, campAt: 620, finalCredits: 1370 },
+    { byParts: true, choice: 'recover', buildAt: 445, campAt: 530, finalCredits: 432 },
+    { byParts: false, choice: 'decode', buildAt: 580, campAt: 670, finalCredits: 504 },
+    { byParts: false, choice: 'recover', buildAt: 580, campAt: 670, finalCredits: 1004 },
+  ];
+  for (const route of routes) await t.test(`sell ${route.byParts ? 'parts' : 'ore'}, ${route.choice} the probe`, async () => {
+    const { byParts, choice, buildAt, campAt, finalCredits } = route;
     const { getState, advance, build, smelt, study, call } = await reachBase({ hubWait: 45 });
     await build('mine', 1, 1);
     await smelt(3);
@@ -425,10 +431,65 @@ test('two evening mines fund the first survey via either a refreshed parts contr
     assert.equal(getState().state.credits, byParts ? 157 : 729);
     const { result } = await call('expedition/start', { expeditionKey: 'local_survey' });
     assert.equal(elapsed, byParts ? 295 : 420);
-    until(elapsed + 15);
-    await call('expedition/resolve', { expeditionId: result.id, choiceId: 'decode' });
-    assert.equal(getState().state.credits, byParts ? 582 : 1154);
+    const landing = elapsed + 15;
+    if (!byParts && choice === 'recover') {
+      // The ore route has only ten parts left. One concurrent cycle keeps both decisions open.
+      assert.equal(getState().state.parts, 10);
+      until(elapsed + 5);
+      await smelt(1);
+    }
+    until(landing);
+    const before = getState();
+    const receive = choiceId => call('expedition/resolve', { expeditionId: result.id, choiceId });
+    if (!byParts && choice === 'decode') {
+      await assert.rejects(receive('recover'), /Не хватает ресурсов/);
+      assert.equal(getState(), before);
+    }
+    const { result: cargo } = await receive(choice);
+    assert.ok(before.caps.ore - before.state.ore >= cargo.ore);
+    assert.equal(getState().state.ore, before.state.ore + cargo.ore);
+    assert.equal(getState().state.parts, before.state.parts - (choice === 'recover' ? 30 : 0));
+    assert.equal(getState().state.credits, (byParts ? 582 : 1154) + (choice === 'recover' ? 500 : 0));
     assert.equal(getState().stats.expeditions_completed, 1);
+
+    if (byParts && choice === 'decode') {
+      assert.equal(BUILDINGS.logistics.baseBuildCost.credits - getState().state.credits, 218);
+      until(335);
+      await sell(470);
+      until(395);
+    } else if (!byParts) until(440);
+    const { cycleParts } = quoteFoundry({ level: 1, link: 'ore', mode: 'standard', cycles: 1 });
+    const cycles = Math.ceil((BUILDINGS.logistics.baseBuildCost.parts - getState().state.parts) / cycleParts);
+    await smelt(cycles);
+    until(buildAt - 5);
+    assert.ok(getState().state.ore < BUILDINGS.logistics.baseBuildCost.ore);
+    until(buildAt);
+    await build('logistics', 4, 4);
+    until(buildAt + 5);
+    assert.equal(getState().supplyProjects.unlocked, false);
+    until(buildAt + 10);
+    assert.equal(getState().supplyProjects.unlocked, true);
+    const polar = () => getState().supplyProjects.projects.find(item => item.id === 'polar_lab');
+    const order = data => call('supply-projects', {
+      projectKey: 'polar_lab', requestId: crypto.randomUUID(), definitionVersion: polar().version, expectedStage: 0, ...data,
+    });
+    const ship = (resource, amount) => order({ action: 'deliver', resource, amount });
+    await ship('energy', 150);
+    assert.deepEqual(polar().remaining, { ore: 200, parts: 70, energy: 0 });
+    until(buildAt + 40);
+    await smelt(2);
+    until(campAt - 5);
+    await ship('parts', 70);
+    assert.ok(getState().state.ore < 200);
+    until(campAt);
+    await ship('ore', 200);
+    assert.equal(polar().ready, true);
+    const { credits, science } = getState().state;
+    await order({ action: 'claim' });
+    assert.equal(getState().state.credits, credits + 150);
+    assert.equal(getState().state.credits, finalCredits);
+    assert.equal(getState().state.science, science + 60);
+    assert.equal(polar().stageIndex, 1);
   });
 });
 

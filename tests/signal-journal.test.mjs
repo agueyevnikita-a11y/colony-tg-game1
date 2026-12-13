@@ -128,6 +128,29 @@ test('both investigation orders lead to one personalized ending, including histo
   assert.match(main(both), /Построй логистический центр/);
 });
 
+test('the polar route reserves logistics costs after the survey and respects manually pinned objectives', () => {
+  const development = {
+    flightsCompleted: 1, needsLogistics: true, questCredits: [{ period: 'daily', credits: 220 }],
+    resources: { energy: 1000, ore: 620, parts: 30, credits: 582, science: 200 },
+    storyBatch: { cycles: 3, ore: 255, energy: 120, parts: 105 },
+  };
+  const options = { completed: [...trained, 'extraction_ai'], development };
+  const props = state(options);
+  const plan = overrides => signalPlan({ ...props, now: Date.now(), ...overrides });
+  const goal = plan().workshopGoal;
+  assert.equal(goal.name, 'Логистический центр');
+  assert.deepEqual(goal.cost, { ore: 600, parts: 120, credits: 800 });
+  assert.deepEqual(plan().contractGoal, goal);
+  assert.equal(plan({ pinnedKey: 'deep_drilling' }).workshopGoal, undefined);
+  assert.equal(plan({ buildings: [...props.buildings, { type: 'logistics', status: 'building' }] }).workshopGoal, undefined);
+  assert.equal(plan({ research: { ...props.research, active: { research_key: 'deep_drilling' } } }).workshopGoal, undefined);
+  assert.equal(plan({ development: { ...development, needsLogistics: false } }).workshopGoal, undefined);
+  const card = main(city(options));
+  assert.match(card, /К цехам.*3 цикла.*855 руды/);
+  assert.match(card, /проверь награды за задания.*220/);
+  assert.doesNotMatch(card, /До первой разведки/);
+});
+
 test('the offline log can finish the mining lead without advertising unsupported routes', () => {
   const offline = { expeditionsEnabled: false, expeditions: undefined, supplyGoal: null };
   const entry = city({ completed: theory, development: offline });

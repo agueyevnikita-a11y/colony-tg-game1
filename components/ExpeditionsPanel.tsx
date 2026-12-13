@@ -9,6 +9,10 @@ import { ARTIFACTS, EXPEDITIONS, artifactDropChance, type ArtifactId, type Exped
 import { RESEARCH_TREE } from '@/lib/game/research';
 import { FEATURE_RESEARCH } from '@/lib/game/unlocks';
 import { artifactCollectionCounts } from '@/lib/game/artifact-art';
+import { alloyPlan, type LabOrder } from '@/lib/game/lab-budget';
+import { logisticsAfterFlight } from '@/lib/game/logistics-plan';
+import { cargoSupplySuggestion, type CargoSupplyPlan } from '@/lib/game/cargo-supply';
+import type { SupplyProjectsState } from '@/lib/game/supply-projects';
 import { quoteExpeditionSettlement } from '@/lib/game/expedition-quote';
 import { expeditionScienceRange, expeditionScienceComparison, expeditionSettlementReceipt } from '@/lib/game/expedition-guidance';
 import type { ResearchScienceGoal } from '@/lib/game/research-supply';
@@ -26,6 +30,12 @@ type Props = {
   busy: boolean;
   accessUnlocked?: boolean;
   artifactFocus?: ArtifactExpeditionFocus | null;
+  requestedRun?: { runId: string; requestId: number } | null;
+  supplyProjects?: SupplyProjectsState;
+  selectedSupplyKey?: string;
+  workshop?: Parameters<typeof alloyPlan>[0];
+  onBatch?: (order: LabOrder) => void;
+  onCargoSupply?: (plan: CargoSupplyPlan) => void;
   completedResearch?: readonly string[];
   researchGoal?: ResearchScienceGoal | null;
   onArtifacts?: (artifactId?: ArtifactId) => void;
@@ -73,12 +83,45 @@ function Receipt({ result, onArtifacts }: { result: Values; onArtifacts?: Props[
     {entries(result.cost).length > 0 && <div className="xpReceiptCost"><span>Списано за решение:</span><Amounts value={result.cost} /></div>}
   </div>;
 }
-function ClaimWarnings({ quote, onRefresh, disabled }: { quote: ReturnType<typeof quoteExpeditionSettlement>; onRefresh: () => void; disabled: boolean }) {
+function ClaimWarnings({ quote, runId, cost, panel, disabled }: {
+  quote: ReturnType<typeof quoteExpeditionSettlement>; runId: string; cost?: Record<string, unknown>;
+  panel: Pick<Props, 'onRefresh' | 'workshop' | 'onBatch' | 'onCargoSupply' | 'resources' | 'supplyProjects' | 'selectedSupplyKey'>; disabled: boolean;
+}) {
+  const { onRefresh, onCargoSupply, resources, supplyProjects, selectedSupplyKey } = panel;
   const missingResources = entries(quote.shortages).length > 0;
   const missingStorage = entries(quote.storageShortages).length > 0;
+  const partsPlan = panel.workshop && quote.shortages.parts > 0 && !missingStorage
+    ? alloyPlan(panel.workshop, Number(cost?.parts)) : null;
+  const order = partsPlan?.order;
+  const logistics = logisticsAfterFlight(supplyProjects, resources, quote, cost);
+  const suggestion = missingStorage && onCargoSupply
+    ? cargoSupplySuggestion({ runId, quote, cost, resources, supplyProjects, selectedSupplyKey }) : null;
   return <>
-    {missingResources && <div className="xpWarning"><span>Не хватает для решения:</span><Amounts value={quote.shortages} /></div>}
-    {missingStorage && <div className="xpWarning"><span>Освободи место на складе ещё для:</span><Amounts value={quote.storageShortages} /><small>Полная добыча останется у экспедиции до получения.</small></div>}
+    {logistics && <div className="xpLogistics" data-logistics-forecast>
+      <span>На складе после получения</span><Amounts value={logistics.after} empty="Запасы исчерпаны" />
+      {entries(logistics.missing).length > 0
+        ? <><span>До логистического центра не хватает</span><Amounts value={logistics.missing} /></>
+        : <strong>На логистический центр хватит ресурсов</strong>}
+    </div>}
+    {missingResources && <div className="xpWarning"><span>Не хватает для решения:</span><Amounts value={quote.shortages} />
+      {order && panel.onBatch && <div className="xpCargoSupply">
+        <span>Экипаж подождёт. Партия в цехе даст <GameAmount resource="parts">{number(order.parts)}</GameAmount>.</span>
+        <button type="button" className="miniButton" data-flight-batch disabled={disabled} onClick={() => panel.onBatch?.(order)}>
+          Проверить плавку<GameIcon name="arrow" size={14} />
+        </button>
+      </div>}
+      {!order && partsPlan && partsPlan.incoming >= quote.shortages.parts && <small>Детали уже в очереди. Экипаж дождётся выдачи.</small>}
+    </div>}
+    {missingStorage && <div className="xpWarning"><span>Освободи место на складе ещё для:</span><Amounts value={quote.storageShortages} /><small>Полная добыча останется у экспедиции до получения.</small>
+      {suggestion && onCargoSupply && <div className="xpCargoSupply">
+        <strong>{suggestion.projectName}</strong>
+        <button type="button" className="miniButton" disabled={disabled} data-cargo-supply={suggestion.plan.resource} onClick={() => onCargoSupply(suggestion.plan)}>
+          Подготовить поставку <GameAmount resource={suggestion.plan.resource}>{number(suggestion.plan.amount)}</GameAmount><GameIcon name="arrow" size={14} />
+        </button>
+        {entries(suggestion.remainingSpaceNeeded).length > 0 && <span>Ещё понадобится место для <Amounts value={suggestion.remainingSpaceNeeded} /></span>}
+        <small>Ресурсы спишутся после подтверждения.</small>
+      </div>}
+    </div>}
     {!quote.canClaim && !missingResources && !missingStorage && <div className="xpFeedback isError"><span>Данные добычи пришли не полностью. Обнови их перед получением.</span><button type="button" className="miniButton" disabled={disabled} onClick={onRefresh}>Обновить добычу</button></div>}
   </>;
 }
@@ -126,7 +169,8 @@ export function ExpeditionsPanel(props: Props) {
   const activeCount = Number(data.activeCount ?? runs.length);
   const slotsFull = activeCount >= slots;
   const returnedCount = runs.filter((run) => run.status === 'ready' || run.status === 'event').length;
-  const attentionRunId = (runs.find(run => run.status === 'ready' || run.status === 'event') ?? runs[0])?.id;
+  const requestedRunId = runs.find(run => run.id === props.requestedRun?.runId && (run.status === 'ready' || run.status === 'event'))?.id;
+  const attentionRunId = requestedRunId ?? (runs.find(run => run.status === 'ready' || run.status === 'event') ?? runs[0])?.id;
   const accessLocked = props.accessUnlocked === false;
   const focusedArtifact = props.artifactFocus && artifactDropChance(props.artifactFocus.routeKey, props.artifactFocus.artifactId) > 0
     ? ARTIFACTS.find(artifact => artifact.id === props.artifactFocus?.artifactId) : undefined;
@@ -138,6 +182,10 @@ export function ExpeditionsPanel(props: Props) {
     handledFocus.current = props.artifactFocus;
     focusCard(focusedRouteRef.current);
   }, [props.artifactFocus, focusedRouteAvailable]);
+
+  useEffect(() => {
+    if (requestedRunId) focusCard(attentionRunRef.current);
+  }, [requestedRunId, props.requestedRun?.requestId]);
 
   useEffect(() => { if (receipt) focusCard(receiptRef.current); }, [receipt]);
 
@@ -212,7 +260,7 @@ export function ExpeditionsPanel(props: Props) {
         <div className="xpRunHeading"><h3 id={`${id}-${run.id}`}><GameIcon name="rocket" size={16} />{expeditionName(run)}</h3><span>{run.status === 'active' ? 'В пути' : run.status === 'event' ? 'Нужно решение' : 'Вернулась'}</span></div>
         {run.status === 'active' ? <div className="xpRunWait"><GameIcon name="clock" size={16} /><span>{elapsed ? 'Время вылета вышло. Обнови данные, чтобы проверить возвращение.' : Number.isFinite(endsAt) ? `До возвращения: ${duration((endsAt - now) / 1000)}.` : 'Обнови данные, чтобы проверить время возвращения.'}</span>{(elapsed || !Number.isFinite(endsAt)) && <button className="miniButton" type="button" disabled={locked} onClick={props.onRefresh}>Проверить возвращение</button>}</div> : !hasReward ? <div className="xpRunWait"><span>Обнови данные, чтобы увидеть точную добычу перед получением.</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить добычу</button></div> : <>
           <div className="xpReturnedLoot"><span className="xpMetaLabel">Добыча экспедиции</span><Amounts value={run.baseReward} empty="Без ресурсной добычи" /><ArtifactNames ids={[run.baseArtifactId]} /></div>
-          {run.status === 'ready' && <><ScienceDevelopment range={[quote.reward.science, quote.reward.science]} resources={props.resources} goal={props.researchGoal} busy={locked} onResearch={props.onResearch} /><ClaimWarnings quote={quote} onRefresh={props.onRefresh} disabled={locked} /><button type="button" className="action xpClaim" disabled={locked || !quote.canClaim} data-expedition-action={`claim:${run.id}`} onClick={() => void resolve(run)}>{pending === claimTarget ? 'Получаем добычу…' : 'Забрать всю добычу'}<GameIcon name="arrow" size={16} /></button>{notice(claimTarget)}</>}
+          {run.status === 'ready' && <><ScienceDevelopment range={[quote.reward.science, quote.reward.science]} resources={props.resources} goal={props.researchGoal} busy={locked} onResearch={props.onResearch} /><ClaimWarnings quote={quote} runId={run.id} panel={props} disabled={locked} /><button type="button" className="action xpClaim" disabled={locked || !quote.canClaim} data-expedition-action={`claim:${run.id}`} onClick={() => void resolve(run)}>{pending === claimTarget ? 'Получаем добычу…' : 'Забрать всю добычу'}<GameIcon name="arrow" size={16} /></button>{notice(claimTarget)}</>}
           {run.status === 'event' && run.event && eventChoices.length > 0 && <div className="xpEvent"><h4>{run.event.title}</h4><p>{run.event.description}</p><div className="xpEventChoices">{eventChoices.map((choice: any) => {
             const settlement = quoteExpeditionSettlement(run.baseReward, choice.reward ?? {}, choice.cost ?? {}, props.resources, props.capacities);
             const target = `resolve:${run.id}:${choice.id}`;
@@ -220,7 +268,7 @@ export function ExpeditionsPanel(props: Props) {
               <h5>{choice.title}</h5><div className="xpChoiceExchange"><div><span className="xpMetaLabel">Спишется за решение</span><Amounts value={choice.cost} /></div><div><span className="xpMetaLabel">Дополнительно за решение</span><Amounts value={choice.reward} empty="Без ресурсной награды" /><ArtifactNames ids={[choice.reward?.artifactId]} /></div></div>
               <div className="xpChoiceTotal"><span className="xpMetaLabel">Получишь всего</span><Amounts value={settlement.reward} empty="Без ресурсной награды" /><ArtifactNames ids={[run.baseArtifactId, choice.reward?.artifactId]} /></div>
               <ScienceDevelopment range={[settlement.reward.science, settlement.reward.science]} resources={props.resources} goal={props.researchGoal} busy={locked} onResearch={props.onResearch} />
-              <ClaimWarnings quote={settlement} onRefresh={props.onRefresh} disabled={locked} /><button type="button" className="action secondary xpClaim" disabled={locked || !settlement.canClaim} aria-label={`Принять решение: ${choice.title}`} data-expedition-action={`${run.id}:${choice.id}`} onClick={() => void resolve(run, choice)}>{pending === target ? 'Применяем решение…' : 'Выбрать и получить добычу'}<GameIcon name="arrow" size={15} /></button>{notice(target)}
+              <ClaimWarnings quote={settlement} runId={run.id} cost={choice.cost ?? {}} panel={props} disabled={locked} /><button type="button" className="action secondary xpClaim" disabled={locked || !settlement.canClaim} aria-label={`Принять решение: ${choice.title}`} data-expedition-action={`${run.id}:${choice.id}`} onClick={() => void resolve(run, choice)}>{pending === target ? 'Применяем решение…' : 'Выбрать и получить добычу'}<GameIcon name="arrow" size={15} /></button>{notice(target)}
             </article>;
           })}</div></div>}
           {run.status === 'event' && (!run.event || eventChoices.length === 0) && <div className="xpFeedback isError"><span>Решения события пока недоступны. Обнови данные перед выбором.</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить событие</button></div>}

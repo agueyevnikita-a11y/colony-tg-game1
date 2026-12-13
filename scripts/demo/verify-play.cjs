@@ -66,6 +66,132 @@ async function tap(pattern, query = 'button', within) {
   assert.equal(find('.demoFailed').length, 0);
 }
 
+const stock = () => Object.fromEntries(find('.stockItem').map(row => [
+  text(row.querySelector('small')), Number(text(row.querySelector('b')).replace(/\s/g, '').replace(',', '.')),
+]));
+
+async function preparePolarBatch(stage) {
+  const available = stock();
+  if (stage === 1) {
+    // A shipment of all 200 ore would delay production. Preview only the unreserved stock.
+    assert.match(text(find('[data-shipment-plan="batch"]')[0]), /Руда: 170.*Энергия: 80.*Детали: 70/);
+    await tap(/^Подставить /, 'button[data-shipment-fill="ore"]');
+    assert.equal(find('.supplyAmountLabel')[0].querySelector('input').value, String(available.Руда - 170));
+    await tap('Проверить партию в цехе', 'button[data-shipment-production]');
+    assert.match(text(find('.productionIngredients')[0]), /170 руды.*80 энергии/);
+  } else {
+    await tap('Рассчитать недостающие детали', 'button', '.supplyPartsPlan');
+    await tap(/^Подставить /, 'button.productionSupplyApply');
+  }
+  assert.deepEqual(stock(), available);
+  assert.match(text(find('[data-production-supply-goal]')[0]), /Полярная лаборатория/);
+  assert.equal(text(find('output[aria-label="Число циклов"]')[0]), String(stage * 2));
+  await tap(/^Запустить( плавку)? · /);
+  await tap('+8 ч');
+  await tap('К поставкам', 'button', '.productionSupplyHeading');
+}
+
+async function deliverPolarResources(stage) {
+  const deliver = async amount => {
+    await tap(/^Доставить /, 'button', '.supplyShipment');
+    assert.equal(text(find('.supplyFeedback')[0]), 'Доставлено ' + amount + '. Поставка сохранена.');
+  };
+
+  if (stage === 1) {
+    // Changing the active project must preserve the first half shipment.
+    find('.supplyAmountLabel')[0].querySelector('input').input('35');
+    await wait();
+    await deliver('35 деталей');
+    await tap(/Выбрать цель/, 'summary', '.supplyPicker');
+    await tap(/^Лунный грузовой маршрут/, 'button', '.supplyPicker');
+    assert.equal(text(find('.supplyProjectHeading')[0]), 'Лунный грузовой маршрут');
+    await tap(/Выбрать цель/, 'summary', '.supplyPicker');
+    await tap(/^Полярная лаборатория/, 'button', '.supplyPicker');
+    const progress = find('[aria-label="Детали: доставлено"]')[0];
+    assert.equal(progress.getAttribute('aria-valuenow'), '35');
+    assert.equal(progress.getAttribute('aria-valuemax'), '70');
+    await deliver('35 деталей');
+  } else {
+    await deliver(70 * stage + ' деталей');
+  }
+  await tap('Выбрать: Руда', 'button', '.supplyNextResource');
+  await deliver(200 * stage + ' руды');
+  await tap('Выбрать: Энергия', 'button', '.supplyNextResource');
+  await deliver(150 * stage + ' энергии');
+  assert.equal(find('.supplyShipment').length, 0);
+  assert.match(text(find('.supplyClaim')[0]), /Все ресурсы доставлены/);
+}
+
+async function completePolarStory() {
+  const openJournal = () => tap(/Минута до высадки/, 'summary', 'details.minuteJournal');
+  const log = () => text(find('.minuteLog')[0]);
+  await openJournal();
+  assert.match(log(), /Диспетчер.*На полюсе есть старый приёмник/);
+  assert.doesNotMatch(log(), /Нашли приёмник|Площадка свободна/);
+
+  // Smelt for the centre first. The remaining 30 parts won't cover the first shipment.
+  await tap('+1 ч');
+  await tap('Цеха', 'button.sectionTab');
+  for (let i = 0; i < 3; i++) await tap('Увеличить число циклов');
+  await tap(/^Запустить( плавку)? · 4 цикла$/);
+  for (let i = 0; i < 3; i++) await tap('+1 ч');
+  await tap('Поставки', 'button.sectionTab');
+  await tap('Проекты', 'button.sectionTab');
+  assert.match(text(find('[data-supply-lock]')[0]), /Нужен логистический центр/);
+  assert.ok(find('.supplyShipment')[0].querySelector('button[type="submit"]').disabled);
+  await tap('Карта', 'button.sectionTab');
+  await openJournal();
+  await tap('Выбрать место для центра', 'button', '.minuteNext');
+  await tap(/^Пустая клетка 5, 5/);
+  await tap('Построить здесь');
+  await tap('+5 мин');
+  await openJournal();
+  assert.match(log(), /Проверить стройку/);
+  await tap('+5 мин');
+
+  assert.equal(stock().Детали, 30);
+  for (const [stage, credits, science, crystals] of [[1, 150, 60, 0], [2, 300, 120, 0], [3, 500, 220, 15]]) {
+    await tap('К поставкам на полюс', 'button', '.minuteNext');
+    assert.equal(text(find('.supplyProjectHeading')[0]), 'Полярная лаборатория');
+    assert.ok(text(find('.supplyStageHeading')[0]).startsWith('Этап ' + stage + '/3'));
+    assert.equal(find('.supplyClaim').length, 0);
+    if (stage === 3) assert.equal(text(find('.supplyTitleReward')[0]), 'Исследователь полюса');
+    await preparePolarBatch(stage);
+    const before = stock();
+    await deliverPolarResources(stage);
+    if (stage === 1) {
+      await tap('Карта', 'button.sectionTab');
+      await openJournal();
+      assert.doesNotMatch(log(), /Нашли приёмник/);
+      await tap('К награде этапа', 'button', '.minuteNext');
+    }
+    await tap('Забрать награду этапа', 'button', '.supplyClaim');
+    assert.ok(text(find('.supplyFeedback')[0]).startsWith('Награда этапа ' + stage + ' получена.'));
+    assert.equal(find('.supplyClaim').length, 0);
+    if (stage === 3) {
+      assert.match(text(find('.supplyCompleted')[0]), /Проект завершён.*Титул получен/);
+      assert.equal(find('.supplyCollectionLink').length, 0);
+    }
+    await tap('К журналу станции', 'button', '.supplyFeedback');
+    assert.ok(text(find('details.minuteJournal[open]')[0]).startsWith('Минута до высадки · ' + stage + '/3'));
+    assert.match(log(), /Разведочный лагерь.*Нашли приёмник/);
+    if (stage === 1) assert.doesNotMatch(log(), /Убрали шум двигателей/);
+    else assert.match(log(), /Научный модуль.*Убрали шум двигателей/);
+    if (stage < 3) assert.equal(find('.minuteRecord').length, 0);
+
+    const after = stock();
+    assert.deepEqual(Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]])), {
+      Руда: -200 * stage, Энергия: -150 * stage, Детали: -70 * stage, Кредиты: credits, Наука: science, Кристаллы: crystals,
+    });
+  }
+  assert.match(log(), /Полярная лаборатория · Часы сверены.*Площадка свободна/);
+  assert.doesNotMatch(log(), /К поставкам на полюс|К награде этапа/);
+  await tap('Выбрать следующий проект', 'button', '.minuteJournal');
+  assert.match(text(find('.supplyPicker[open]')[0]), /1\/3 проектов завершено.*Полярная лаборатория.*Все этапы завершены/);
+  await tap(/^Лунный грузовой маршрут/, 'button', '.supplyPicker');
+  assert.equal(text(find('.supplyProjectHeading')[0]), 'Лунный грузовой маршрут');
+}
+
 async function run() {
   new vm.Script(js, { filename: 'Colony-Play.html' }).runInNewContext(context);
   await wait(180);
@@ -273,7 +399,17 @@ async function run() {
   await tap('Карта', 'button.sectionTab');
   assert.equal(find('.minuteJournal').length, 0);
   assert.doesNotMatch(text(journal()), /Расшифровка/);
+  const suppliesBefore = stock();
+  assert.equal(suppliesBefore.Детали, 10);
   await tap('Сравнить варианты');
+  assert.match(text(find('[data-expedition-choice="decode"]')[0].querySelector('[data-logistics-forecast]')), /На складе после получения.*Детали: 10.*не хватает.*Детали: 110/);
+  assert.match(text(find('[data-expedition-choice="recover"]')[0]), /Экипаж подождёт.*Детали: 35.*Проверить плавку/);
+  await tap('Проверить плавку', 'button[data-flight-batch]');
+  assert.equal(text(find('output[aria-label="Число циклов"]')[0]), '1');
+  assert.deepEqual(stock(), suppliesBefore);
+  await tap('Развитие', 'button.tab');
+  await tap('Экспедиции', 'button.sectionTab', 'nav[aria-label="Подразделы: Развитие"]');
+  assert.equal(find('.xpReceipt').length, 0);
   await tap('Принять решение: Считать память', 'button', '[data-expedition-choice="decode"]');
   assert.match(text(find('.xpReceipt')[0]), /Локальная разведка.*завершена.*Получено/);
   assert.equal(find('.xpClaim').length, 0);
@@ -281,8 +417,7 @@ async function run() {
   assert.equal(find('[data-expedition-recent]').length, 1);
   await tap('К журналу смены', 'button', '.xpReceipt');
   assert.match(text(find('.signalLog')[0]), /Расшифровка.*Луна 01/);
-  await tap(/Минута до высадки/, 'summary', 'details.minuteJournal');
-  assert.match(text(find('.minuteLog')[0]), /Диспетчер.*В полной игре.*Полярную лабораторию/);
+  await completePolarStory();
   await tap('Магазин');
   assert.ok(find('.playNotice').length);
   await tap('Связи');
@@ -310,7 +445,7 @@ async function run() {
   assert.equal(host.querySelector('.shiftReport'), null);
   assert.equal(host.querySelector('.minuteJournal'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, second story, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

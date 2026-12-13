@@ -80,8 +80,12 @@ test('absent supply data and offline play offer no dead ends or phantom shipment
     assert.doesNotMatch(html, /<button/);
   }
   const demo = render({ ...city(complete), offlineDemo: true });
-  assert.match(demo, /Минута до высадки.*Чьи часы соврали.*В полной игре/);
-  assert.doesNotMatch(demo, /<button|Сверка завершена/);
+  assert.match(demo, /Минута до высадки.*Сверка завершена.*Площадка свободна/);
+  assert.doesNotMatch(demo, /<button|В полной игре/);
+  assert.match(render({ ...city(), offlineDemo: true }), /К поставкам на полюс/);
+  const completed = city(complete);
+  completed.supplyProjects.projects[0].completed = false;
+  assert.match(render(completed), /Выбрать следующий проект/);
 });
 
 test('opening the journal is inert and only an explicit click selects the polar project', async t => {

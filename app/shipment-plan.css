@@ -1,0 +1,36 @@
+.shipmentPlan {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.shipmentPlan strong { color: var(--accent); }
+.shipmentPlan p { margin: 0; font-size: inherit; }
+.shipmentPlan small { color: var(--muted); font-size: 11px; }
+.shipmentQuote, .shipmentGap, .shipmentFills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.shipmentQuote { gap: 9px; font-size: 13px; font-weight: 600; }
+.shipmentGap { color: #ffd997; }
+.shipmentFills > span { min-width: 0; }
+.shipmentPlan .miniButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  font-size: 11px;
+}

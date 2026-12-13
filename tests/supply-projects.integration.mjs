@@ -16,12 +16,13 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
   // postgres.Result is an Array subclass; compare row values rather than its prototype.
   const progress = async player => [...await sql`SELECT * FROM supply_project_progress WHERE user_id=${player.userId} ORDER BY project_key`];
   const receipts = async player => [...await sql`SELECT * FROM supply_project_requests WHERE user_id=${player.userId} ORDER BY request_id`];
-  async function session(player) {
+  async function colony(player) {
     const reply = await request('/api/session', { method: 'POST', auth: initData(player.telegramId) });
     assert.equal(reply.status, 200, JSON.stringify(reply.data));
     assert.equal(reply.data.supplyProjects.available, true);
-    return reply.data.supplyProjects;
+    return reply.data;
   }
+  const session = async player => (await colony(player)).supplyProjects;
   const goal = (state, key = 'cargo_route') => state.projects.find(project => project.id === key);
   function body(project, action, extra = {}) {
     return { action, requestId: crypto.randomUUID(), projectKey: project.id, definitionVersion: project.version, expectedStage: project.stageIndex, ...extra };
@@ -198,6 +199,70 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       const newcomer = await player(), original = goal(await session(newcomer));
       assert.notDeepEqual(original.stages[1].requirements, snapshot.stages[1].requirements, 'The saved goal must not be silently rebuilt from current defaults');
       assert.notDeepEqual(original.stages[1].reward, snapshot.stages[1].reward);
+    });
+
+    await t.test('a partial polar delivery makes room for survey cargo and the journal follows claimed stages across sessions and retries', async () => {
+      const { loadComponent } = await import('./render-component.mjs');
+      const { minuteStory } = loadComponent('lib/game/minute-story.ts');
+      const pilot = await player(), initial = await colony(pilot);
+      const polar = goal(initial.supplyProjects, 'polar_lab');
+      await sql`UPDATE game_states SET tutorial_step=${initial.tutorial.total},tutorial_completed_at=now(),
+        ore=${initial.caps.ore},parts=${initial.caps.parts},energy=${initial.caps.energy} WHERE user_id=${pilot.userId}`;
+      for (const key of ['basic_theory', 'extraction_ai', 'expedition_protocols']) {
+        await sql`INSERT INTO user_research(user_id,research_key,status,started_at,completes_at,completed_at)
+          VALUES(${pilot.userId},${key},'completed',now()-interval '2 hours',now()-interval '1 hour',now()-interval '1 hour')`;
+      }
+      const cargo = { ore: 120, parts: 0, credits: 425, science: 22, crystals: 0 };
+      const [{ id: expeditionId }] = await sql`INSERT INTO expeditions(user_id,expedition_key,status,started_at,completes_at,reward_json)
+        VALUES(${pilot.userId},'local_survey','ready',now()-interval '20 minutes',now()-interval '5 minutes',${sql.json(cargo)}) RETURNING id`;
+      const collect = () => request('/api/game/expedition/resolve', {
+        method: 'POST', auth: initData(pilot.telegramId), body: { expeditionId },
+      });
+      await send(pilot, goal(initial.supplyProjects), 'parts', 7);
+      const blocked = await collect();
+      assert.equal(blocked.status, 400);
+      assert.match(blocked.data.error, /места/);
+      const partial = await send(pilot, polar, 'ore', cargo.ore);
+      assert.equal(minuteStory(partial.reply.data), null, 'Making room is not accepting the survey cargo');
+      const landed = await collect();
+      assert.equal(landed.status, 200, JSON.stringify(landed.data));
+      const checkJournal = (game, claims) => {
+        const story = minuteStory(game);
+        assert.ok(story, 'The settled flight opens the journal');
+        assert.equal(story.camp, claims >= 1);
+        assert.equal(story.module, claims >= 2);
+        assert.equal(story.complete, claims === 3);
+        assert.equal(story.next?.action?.id, claims === 3 ? undefined : 'polar_lab');
+      };
+      checkJournal(landed.data, 0);
+      const reopened = await colony(pilot), saved = goal(reopened.supplyProjects, polar.id);
+      checkJournal(reopened, 0);
+      assert.equal(Number(reopened.state.ore), initial.caps.ore);
+      assert.equal(saved.delivered.ore, cargo.ore);
+      assert.equal(saved.remaining.ore, polar.stages[0].requirements.ore - cargo.ore);
+
+      const retries = [partial];
+      for (let stage = 0; stage < polar.stages.length; stage++) {
+        const ready = await fillStage(pilot, polar.id);
+        checkJournal(await colony(pilot), stage);
+        const input = body(ready, 'claim'), reply = await post(pilot, input);
+        assert.equal(reply.status, 200, JSON.stringify(reply.data));
+        checkJournal(reply.data, stage + 1);
+        checkJournal(await colony(pilot), stage + 1);
+        if (stage === 0) retries.push({ input, reply });
+      }
+      // Old receipts reproduce the original payment, but the response must carry today's journal.
+      const settled = await balances(pilot);
+      for (const { input, reply } of retries) {
+        const replay = await post(pilot, input);
+        assert.equal(replay.status, 200, JSON.stringify(replay.data));
+        assert.deepEqual(replay.data.result, reply.data.result);
+        checkJournal(replay.data, 3);
+      }
+      const restored = await colony(pilot);
+      checkJournal(restored, 3);
+      assert.equal(goal(restored.supplyProjects).delivered.parts, 7);
+      assert.deepEqual(await balances(pilot), settled);
     });
 
     await t.test('all nine finite supply stages grant their exact rewards and permanent titles only once', async () => {

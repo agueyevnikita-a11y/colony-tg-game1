@@ -63,12 +63,9 @@ export function minuteStory(game: MinuteGame) {
   });
   if (flight.kind !== 'done') return null;
 
-  const demo = game.offlineDemo === true;
-  const project = demo ? undefined : supplyProjects?.projects?.find(item => item.id === 'polar_lab');
+  const project = supplyProjects?.projects?.find(item => item.id === 'polar_lab');
   const done = project?.completed === true;
-  const next: Next | null = demo
-    ? { note: 'В полной игре отправь оборудование в Полярную лабораторию, чтобы сверить часы.' }
-    : done ? null : nextStep(supplyProjects, project);
+  const next: Next | null = done ? null : nextStep(supplyProjects, project);
   return {
     camp: done || Number(project?.stageIndex) >= 1,
     module: done || Number(project?.stageIndex) >= 2,
