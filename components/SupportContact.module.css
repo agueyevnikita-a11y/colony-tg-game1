@@ -13,6 +13,21 @@
   color: var(--muted);
 }
 
+.gameSupport {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.gameSupport .button {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
 .address {
   display: block;
   width: fit-content;

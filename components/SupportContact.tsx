@@ -1,11 +1,51 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { botAppLink, supportsTelegram } from '@/lib/client/telegram';
 import styles from './SupportContact.module.css';
 import { AccountClosureControls } from './AccountClosureControls';
 
 const SUPPORT_EMAIL = 'colonygamehelpdesk@yandex.com';
 const SUPPORT_SUBJECT = encodeURIComponent('COLONY: поддержка и персональные данные');
+
+function openSupportChat(event: MouseEvent<HTMLAnchorElement>, chat: string) {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  try {
+    const app = window.Telegram?.WebApp;
+    if (!app?.openTelegramLink || !supportsTelegram(app, '6.1')) return;
+    app.openTelegramLink(chat);
+    event.preventDefault();
+  } catch { /* The browser follows the link if Telegram cannot open it. */ }
+}
+
+function GameSupport() {
+  const hint = useId();
+  const [chat, setChat] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    void fetch('/api/support/telegram', {
+      method: 'GET', signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+    })
+      .then(response => response.status === 200 ? response.json() : null)
+      .then((data: unknown) => {
+        if (controller.signal.aborted || !record(data) || typeof data.username !== 'string') return;
+        const bot = botAppLink(data.username);
+        // Reuse bot name validation, then open its chat without a player identifier.
+        if (bot) setChat(new URL('?start=game', bot).href);
+      })
+      .catch(() => { /* Email and account help remain available. */ })
+      .finally(() => window.clearTimeout(timer));
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, []);
+
+  if (!chat) return null;
+  return <div className={styles.gameSupport}>
+    <a className={styles.button} href={chat} target="_blank" rel="noopener noreferrer"
+      aria-describedby={hint} onClick={event => openSupportChat(event, chat)}>Написать в поддержку</a>
+    <p className={styles.hint} id={hint}>Чат в Telegram для вопросов об игре. Не отправляй туда коды и личные данные.</p>
+  </div>;
+}
 
 type Proof = { code: string; expiresAt: string };
 type Verification = { id: string; userId: string; colonyName: string | null; issuedAt: string; verifiedAt: string; requestRef: string };
@@ -147,6 +187,7 @@ export function SupportContact({ authenticated = false, isAdmin = false }: { aut
   }
 
   return <div className={styles.contact}>
+    <GameSupport />
     <span className={styles.label}>Поддержка и вопросы о персональных данных</span>
     <a className={styles.address} href={`mailto:${SUPPORT_EMAIL}?subject=${SUPPORT_SUBJECT}`}>{SUPPORT_EMAIL}</a>
     <a className={styles.address} href="/legal" target="_blank" rel="noopener noreferrer">Данные игрока и закрытие аккаунта</a>
