@@ -53,22 +53,31 @@ test('only private messages from a matching human sender can start a support exc
   assert.equal(links.size, 0);
 });
 
-test('commands explain who receives feedback and how to reply without promising delivery', async () => {
+test('players see how to write privately and only the owner sees reply instructions', async () => {
   const { run, links } = fixture();
   for (const text of ['/start', '/start game', '/help', '/start@HelpBot game', '/delete 123']) {
     const help = await run(update(player, { text }));
     assert.equal(help.chat_id, player);
-    assert.match(help.text, /В общий чат ничего не попадёт/);
+    assert.match(help.text, /Напиши сюда/);
+    assert.match(help.text, /В «Ретранслятор» сообщение не попадёт/);
     assert.match(help.text, /без имени и ссылки/);
     assert.match(help.text, /пароли и коды/i);
-    assert.match(help.text, /Автоматического подтверждения не будет/);
-    assert.match(help.text, /Если ответа нет/);
+    assert.match(help.text, /Telegram ID и номер сообщения 14 дней/);
+    assert.match(help.text, /задерживаются/);
+    assert.doesNotMatch(help.text, /«Ответить»|\/test|подтверждени|—/i);
     assert.match(help.text, /colonygamehelpdesk@yandex\.com/);
     assert.equal(help.link_preview_options.is_disabled, true);
   }
-  const ownerHelp = await run(update(ownerId, { text: '/start' }));
-  assert.match(ownerHelp.text, /«Ответить»/);
-  assert.match(ownerHelp.text, /14 дней/);
+  for (const text of ['/start', '/start game', '/help']) {
+    const ownerHelp = await run(update(ownerId, { text }));
+    assert.equal(ownerHelp.chat_id, ownerId);
+    assert.match(ownerHelp.text, /Сюда приходят вопросы игроков/);
+    assert.match(ownerHelp.text, /номером обращения и нажми «Ответить»/);
+    assert.match(ownerHelp.text, /от имени поддержки/);
+    assert.match(ownerHelp.text, /14 дней/);
+    assert.match(ownerHelp.text, /\/test/);
+    assert.doesNotMatch(ownerHelp.text, /подтверждени|не проси|направляй|—/i);
+  }
   assert.equal(links.size, 0);
 });
 
