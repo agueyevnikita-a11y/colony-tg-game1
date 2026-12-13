@@ -1,15 +1,25 @@
-import { sql } from '@/lib/server/db';
+import { sql, type Transaction } from '@/lib/server/db';
 import { cityGridSize } from '@/lib/game/config';
-import { decorByType, decorCoordinates } from '@/lib/game/decor';
+import { DECOR_CATALOG, decorByType, decorCoordinates, type DecorConfig } from '@/lib/game/decor';
+import { confirmBlueLine, type RoadSite, type RoadCell } from '@/lib/game/blue-line';
 import { completedResearchKeys, reconcileResearch } from '@/lib/server/research';
 import { researchByKey } from '@/lib/game/research';
 import { calculateComfort } from '@/lib/game/comfort';
 
 /** Called while the player's balance lock also serializes all city changes. */
-async function recordComfortPeak(tx: any, userId: string) {
+async function recordComfortPeak(tx: Transaction, userId: string) {
   const decor = await tx<{ type: string }[]>`SELECT type FROM city_decor WHERE user_id=${userId}`;
   const { score } = calculateComfort(decor);
   await tx`UPDATE player_stats SET max_comfort=GREATEST(max_comfort,${score}),updated_at=now() WHERE user_id=${userId}`;
+}
+
+async function requireDecorUnlock(tx: Transaction, userId: string, hqLevel: number, cfg: DecorConfig) {
+  if (hqLevel < cfg.unlockHq) throw new Error(`Нужна база уровня ${cfg.unlockHq}`);
+  if (cfg.unlockResearch) {
+    await reconcileResearch(tx, userId);
+    const completed = await completedResearchKeys(tx, userId);
+    if (!completed.has(cfg.unlockResearch)) throw new Error(`Нужно исследование «${researchByKey(cfg.unlockResearch)?.name ?? cfg.unlockResearch}»`);
+  }
 }
 
 export async function placeDecor(userId: string, type: unknown, rawX: unknown, rawY: unknown) {
@@ -21,12 +31,7 @@ export async function placeDecor(userId: string, type: unknown, rawX: unknown, r
     const state = (await tx<any[]>`SELECT * FROM game_states WHERE user_id=${userId} FOR UPDATE`)[0];
     if (!state) throw new Error('Игровой профиль не найден');
     const { x, y } = decorCoordinates(rawX, rawY, cityGridSize(Number(state.hq_level)));
-    if (Number(state.hq_level) < cfg.unlockHq) throw new Error(`Нужна база уровня ${cfg.unlockHq}`);
-    if (cfg.unlockResearch) {
-      await reconcileResearch(tx, userId);
-      const completed = await completedResearchKeys(tx, userId);
-      if (!completed.has(cfg.unlockResearch)) throw new Error(`Нужно исследование «${researchByKey(cfg.unlockResearch)?.name ?? cfg.unlockResearch}»`);
-    }
+    await requireDecorUnlock(tx, userId, Number(state.hq_level), cfg);
     if (Number(state.credits) < cfg.credits) throw new Error(`Нужно ${cfg.credits} кредитов для размещения`);
     const occupied = await tx<any[]>`
       SELECT 1 FROM buildings WHERE user_id=${userId} AND x=${x} AND y=${y}
@@ -42,6 +47,34 @@ export async function placeDecor(userId: string, type: unknown, rawX: unknown, r
     await tx`UPDATE game_states SET credits=credits-${cfg.credits},updated_at=now() WHERE user_id=${userId}`;
     await tx`INSERT INTO analytics_events(user_id,event_name,payload) VALUES(${userId},'decor_placed',${tx.json({ type: decorType, x, y, credits: cfg.credits })})`;
     return rows[0];
+  });
+}
+
+export async function placeBlueLine(userId: string, body: unknown) {
+  return sql.begin(async (tx) => {
+    // All map edits take this lock. Rebuild the preview here so a concurrent
+    // move, a manual placement or a second tap cannot change the purchase.
+    const [state] = await tx<{ hq_level: number; credits: string }[]>`
+      SELECT hq_level,credits FROM game_states WHERE user_id=${userId} FOR UPDATE
+    `;
+    if (!state) throw new Error('Игровой профиль не найден');
+    const cfg = DECOR_CATALOG.road;
+    await requireDecorUnlock(tx, userId, state.hq_level, cfg);
+    const buildings = await tx<RoadSite[]>`SELECT id,type,status,level,x,y FROM buildings WHERE user_id=${userId}`;
+    const decor = await tx<(RoadCell & { type: string })[]>`SELECT type,x,y FROM city_decor WHERE user_id=${userId}`;
+    const plan = confirmBlueLine({ gridSize: cityGridSize(state.hq_level), buildings, decor }, body);
+    if (Number(state.credits) < plan.cost) throw new Error(`Для маршрута нужно ${plan.cost} кредитов`);
+
+    const sections = plan.missing.map(({ x, y }) => ({ user_id: userId, type: 'road', x, y }));
+    await tx`INSERT INTO city_decor ${tx(sections)}`;
+    await recordComfortPeak(tx, userId);
+    await tx`UPDATE game_states SET credits=credits-${plan.cost},updated_at=now() WHERE user_id=${userId}`;
+    const events = sections.map(({ type, x, y }) => ({
+      user_id: userId, event_name: 'decor_placed',
+      payload: tx.json({ type, x, y, credits: cfg.credits, source: 'blue_line' }),
+    }));
+    await tx`INSERT INTO analytics_events ${tx(events)}`;
+    return { sections: sections.length, cost: plan.cost };
   });
 }
 

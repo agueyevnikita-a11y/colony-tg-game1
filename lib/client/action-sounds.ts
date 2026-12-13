@@ -1,7 +1,7 @@
 const BUILD_ACTIONS = new Set(['/api/game/build', '/api/game/building/upgrade']);
 const SUCCESS_ACTIONS = new Set([
   '/api/game/building/move', '/api/game/contracts/complete', '/api/game/daily-login/claim',
-  '/api/game/decor/place', '/api/game/decor/move', '/api/game/decor/remove',
+  '/api/game/decor/place', '/api/game/decor/route', '/api/game/decor/move', '/api/game/decor/remove',
   '/api/game/event/resolve', '/api/game/expedition/start', '/api/game/expedition/resolve',
   '/api/game/foundry/start', '/api/game/quests/claim', '/api/game/research/start',
   '/api/game/tutorial/claim', '/api/game/achievements/claim', '/api/season/claim',

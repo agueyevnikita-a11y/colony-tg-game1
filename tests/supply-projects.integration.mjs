@@ -431,6 +431,81 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       });
     }
 
+    async function blueLineFixture() {
+      const pilot = await player({ hq: 4 });
+      const sites = await sql`INSERT INTO buildings(user_id,type,level,x,y,status)
+        VALUES(${pilot.userId},'mine',1,0,5,'active'),(${pilot.userId},'habitat',1,4,5,'active')
+        RETURNING id,type`;
+      const [existing] = await sql`INSERT INTO city_decor(user_id,type,x,y)
+        VALUES(${pilot.userId},'road',2,5) RETURNING id`;
+      const path = [1, 2, 3].map(x => ({ x, y: 5 }));
+      const quote = {
+        mineId: sites.find(s => s.type === 'mine').id, homeId: sites.find(s => s.type === 'habitat').id,
+        from: { x: 0, y: 5 }, to: { x: 4, y: 5 }, path, missing: [path[0], path[2]], cost: 100,
+      };
+      const build = (input = quote, actor = pilot) => request('/api/game/decor/route',
+        { method: 'POST', auth: initData(actor.telegramId), body: input });
+      const tiles = async () => [...await sql`SELECT id,type,x,y FROM city_decor WHERE user_id=${pilot.userId} ORDER BY x,y`];
+      return { pilot, quote, existing, build, tiles };
+    }
+
+    await t.test('Blue Line reuses existing panels and concurrent confirmations pay for each missing section once', async () => {
+      const { pilot, quote, existing, build, tiles } = await blueLineFixture();
+      const before = await balances(pilot);
+      const replies = await Promise.all([build(), build()]);
+      assert.deepEqual(replies.map(r => r.status).sort(), [200, 400], JSON.stringify(replies.map(r => r.data.error)));
+      const { data } = replies.find(r => r.status === 200);
+      assert.deepEqual(data.result, { sections: 2, cost: 100 });
+      assert.equal(Number(data.state.credits), before.credits - 100);
+      assert.equal(data.comfort.score, 6);
+      assert.equal(data.decor.length, 3);
+      assert.equal(data.decor.find(d => d.x === 2).id, existing.id);
+      assert.equal((await build()).status, 400);
+      assert.deepEqual(await balances(pilot), { ...before, credits: before.credits - 100 });
+      assert.deepEqual((await tiles()).map(({ type, x, y }) => ({ type, x, y })), quote.path.map(pos => ({ type: 'road', ...pos })));
+      const [stats] = await sql`SELECT max_comfort FROM player_stats WHERE user_id=${pilot.userId}`;
+      assert.equal(Number(stats.max_comfort), 6);
+      const events = await sql`SELECT payload FROM analytics_events WHERE user_id=${pilot.userId}
+        AND event_name='decor_placed' ORDER BY payload->>'x'`;
+      assert.deepEqual(events.map(e => e.payload), quote.missing.map(pos => ({ ...pos, type: 'road', credits: 50, source: 'blue_line' })));
+    });
+
+    await t.test('Blue Line rejects foreign, forged, unaffordable and stale routes without partial construction', async () => {
+      const { pilot, quote, build, tiles } = await blueLineFixture();
+      const stranger = await player(), otherBefore = await balances(stranger);
+      const before = await balances(pilot), initial = await tiles();
+      assert.equal((await request('/api/game/decor/route', { method: 'POST', body: quote })).status, 400);
+      assert.equal((await build({ ...quote, userId: pilot.userId }, stranger)).status, 400);
+      assert.deepEqual(await balances(stranger), otherBefore);
+      for (const bad of [null, { ...quote, cost: 1 }, { ...quote, missing: [{ x: 1, y: 1 }, quote.missing[1]] },
+        { ...quote, path: [...quote.path].reverse() }]) {
+        assert.equal((await build(bad)).status, 400);
+      }
+      assert.deepEqual(await balances(pilot), before);
+      await sql`UPDATE game_states SET credits=99 WHERE user_id=${pilot.userId}`;
+      const short = await build();
+      assert.equal(short.status, 400);
+      assert.match(short.data.error, /100/);
+      assert.deepEqual(await balances(pilot), { ...before, credits: 99 });
+      assert.deepEqual(await tiles(), initial);
+
+      await sql`UPDATE game_states SET credits=${before.credits} WHERE user_id=${pilot.userId}`;
+      const move = await request('/api/game/building/move', { method: 'POST', auth: initData(pilot.telegramId),
+        body: { buildingId: quote.homeId, x: 5, y: 5 } });
+      assert.equal(move.status, 200, JSON.stringify(move.data.error));
+      assert.equal((await build()).status, 400);
+      assert.deepEqual(await balances(pilot), before);
+      assert.deepEqual(await tiles(), initial);
+
+      // A new decoration blocks the very last panel after the updated preview.
+      const longer = { ...quote, to: { x: 5, y: 5 }, path: [...quote.path, quote.to], missing: [...quote.missing, quote.to], cost: 150 };
+      await sql`INSERT INTO city_decor(user_id,type,x,y) VALUES(${pilot.userId},'tree',4,5)`;
+      const occupied = await tiles();
+      assert.equal((await build(longer)).status, 400);
+      assert.deepEqual(await balances(pilot), before);
+      assert.deepEqual(await tiles(), occupied);
+    });
+
     await t.test('all nine finite supply stages grant their exact rewards and permanent titles only once', async () => {
       const pilot = await player(), initial = await session(pilot), before = await balances(pilot);
       const spend = { ore: 0, energy: 0, parts: 0 }, rewards = { credits: 0, science: 0, crystals: 0 }, titles = new Set();

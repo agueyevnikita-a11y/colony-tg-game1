@@ -393,11 +393,35 @@ async function firstShift() {
   await tap('К первой смене', 'button[data-report-shift]');
   assert.equal(find('[data-shift-note]').length, 1);
   await tap('Выбрать место для шахты');
-  await tap(/^Пустая клетка 6, 7/);
+  await tap(/^Пустая клетка 3, 7/);
   await tap('Построить здесь');
   await tap('+8 ч');
   assert.equal(find('[data-shift-note]').length, 2);
   assert.match(text(find('[data-shift-finale]')[0]), /Саша.*карандаш.*чай/);
+  const supplies = stock();
+  await tap('Синяя линия', 'button[data-shift-line]');
+  assert.equal(find('[data-blue-line-section="new"]').length, 3);
+  assert.match(text(find('.blueLineQuote')[0]), /3 × 50.*150/);
+  await tap(/Выбрать шахту/, 'button[data-blue-line-site]');
+  assert.ok(find('[data-blue-line-section="new"]').length > 3);
+  await tap('Отмена', 'button', '.blueLinePlanner');
+  assert.ok(journal());
+  assert.deepEqual(stock(), supplies);
+  await tap('Синяя линия', 'button[data-shift-line]');
+  await tap('Проложить за 150 кредитов', 'button[data-blue-line-confirm]');
+  assert.deepEqual(stock(), { ...supplies, Кредиты: supplies.Кредиты - 150 });
+  assert.equal(find('[data-blue-line-section="existing"]').length, 3);
+  assert.equal(find('[data-blue-line-confirm]').length, 0);
+  assert.match(text(find('[data-blue-line-ready]')[0]), /Списано 150 кредитов.*чайник/);
+  await tap('Готово', 'button', '.blueLinePlanner');
+  assert.match(text(journal()), /Чай на всех.*кружки/);
+  await tap('Синяя линия', 'button.blueLineEntry');
+  assert.equal(find('[data-blue-line-confirm]').length, 0);
+  assert.match(text(find('[data-blue-line-ready]')[0]), /Платить не нужно/);
+  await tap('Готово', 'button', '.blueLinePlanner');
+  assert.equal(find('[data-blue-line-map]').length, 0);
+  assert.deepEqual(stock(), { ...supplies, Кредиты: supplies.Кредиты - 150 });
+  await open();
   await tap('Что открылось на базе IV', 'summary', '.firstShift');
   assert.match(text(journal()), /монумент первопроходцев.*Спектральный анализ/);
   await tap('Спектральный анализ', 'button', '.firstShift');
@@ -683,7 +707,7 @@ async function run() {
   assert.equal(host.querySelector('.addressJournal'), null);
   assert.equal(host.querySelector('.firstShift'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, HQ4, overnight comparison, both first shift notes and finale, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, HQ4, overnight comparison, both first shift notes and finale, Blue Line preview, payment and return, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

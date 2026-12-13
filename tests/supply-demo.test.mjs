@@ -9,6 +9,7 @@ const { SUPPLY_PROJECTS, SUPPLY_PROJECT_RESOURCES } = loadComponent('lib/game/su
 const { supplyTiming } = loadComponent('lib/game/supply-timing.ts');
 const { shiftForecast } = loadComponent('lib/game/shift-forecast.ts');
 const { firstShift } = loadComponent('lib/game/first-shift.ts');
+const { blueLine } = loadComponent('lib/game/blue-line.ts');
 const shift = 8 * 3600;
 const empty = { ore: 0, energy: 0, parts: 0 };
 
@@ -559,3 +560,63 @@ async function finishShift(demo, remainingType) {
   assert.equal(firstShift(game).finale, true);
   assert.equal(shiftForecast(game).queueFull, true);
 }
+
+test('demo Blue Line reuses existing panels, rejects stale quotes and charges a confirmed route only once', async () => {
+  const demo = start();
+  await finishTutorial(demo);
+  const { build, call, getState, advance } = demo;
+  const { result: { buildingId } } = await build('habitat', 1, 5);
+  advance(45);
+  const preview = () => blueLine(getState(), 'Building-mine', buildingId);
+  const initial = preview();
+  await call('decor/place', { type: 'road', x: 0, y: 3 });
+  const existing = getState().decor[0];
+  const partial = preview();
+  assert.equal(partial.cost, initial.cost - 50);
+  await assert.rejects(call('decor/route', initial), /Маршрут изменился/);
+  assert.deepEqual(preview(), partial);
+  await call('building/move', { buildingId, x: 2, y: 5 });
+  const before = structuredClone(getState());
+  const quote = preview();
+  assert.equal(quote.cost, 150);
+  await assert.rejects(call('decor/route', partial), /Маршрут изменился/);
+  await assert.rejects(call('decor/route', { ...quote, cost: 1 }), /Маршрут изменился/);
+  assert.deepEqual(getState(), before);
+
+  const stock = cityStock(demo);
+  const { result, decor } = await call('decor/route', quote);
+  assert.deepEqual(result, { sections: 3, cost: 150 });
+  assert.deepEqual(cityStock(demo), { ...stock, credits: stock.credits - 150 });
+  assert.deepEqual(decor[0], existing);
+  assert.ok(decor.every(item => item.type === 'road'));
+  assert.deepEqual(decor.slice(1).map(({ x, y }) => ({ x, y })), quote.missing);
+  assert.equal(new Set(decor.map(item => item.id)).size, 4);
+  const paid = structuredClone(getState());
+  assert.equal(preview().cost, 0);
+  await assert.rejects(call('decor/route', quote), /уже соединены/);
+  await assert.rejects(call('decor/route', preview()), /уже соединены/);
+  assert.deepEqual(getState(), paid);
+  const { result: removal } = await call('decor/remove', { decorId: decor[1].id });
+  assert.equal(removal.refund, 25);
+  assert.equal(preview().cost, 50);
+});
+
+test('demo Blue Line with too few credits leaves no partially paid road', async () => {
+  const demo = start();
+  await finishTutorial(demo);
+  const { build, call, getState, advance } = demo;
+  const { result: { buildingId } } = await build('habitat', 2, 5);
+  advance(45);
+  const quote = blueLine(getState(), 'Building-mine', buildingId);
+  // Spend elsewhere after previewing the route. Leave enough credits for some panels.
+  for (const y of [0, 1, 3, 4]) {
+    for (const x of [3, 4, 5]) {
+      if (getState().state.credits >= quote.cost) await call('decor/place', { type: 'lamp', x, y });
+    }
+  }
+  const before = structuredClone(getState());
+  assert.ok(before.state.credits >= 50 && before.state.credits < quote.cost);
+  assert.deepEqual(blueLine(before, 'Building-mine', buildingId), quote);
+  await assert.rejects(call('decor/route', quote), /Не хватает/);
+  assert.deepEqual(getState(), before);
+});

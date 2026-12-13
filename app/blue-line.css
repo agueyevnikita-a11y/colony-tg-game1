@@ -1,0 +1,68 @@
+.cityMapTools .miniButton.blueLineEntry {
+  color:#baddff;
+  border-color:#426991;
+  background:linear-gradient(115deg,#183855,#17283d);
+}
+.cityMapTools .blueLineEntry:nth-child(3) { grid-column:1/-1; }
+.firstShiftFinale [data-shift-line] { display:flex; gap:8px; margin-top:10px; min-height:44px; }
+.blueLinePlanner {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  color:#e4f1ff;
+  font-size:13px;
+  line-height:1.42;
+  overflow-wrap:anywhere;
+}
+.blueLineHead,.blueLineHead strong,.blueLineEnds,.blueLineEnds span,.blueLineRow,.blueLineLegend,.blueLineLegend span {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.blueLineHead,.blueLineRow,.blueLineLegend { justify-content:space-between; flex-wrap:wrap; }
+.blueLineHead strong { color:#baddff; font-size:16px; }
+.blueLinePlanner .miniButton { min-height:44px; padding:6px 12px; }
+.blueLinePlanner small { color:#bccfe0; font-size:12px; }
+.blueLineEnds {
+  justify-content:space-between;
+  background:linear-gradient(110deg,#213c56,#162a40);
+  padding:7px;
+  border-radius:11px;
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+}
+.blueLineEnds b {
+  flex:none; width:21px; height:21px; text-align:center; color:#071528;
+  border-radius:6px; background:#75bbff; line-height:21px;
+}
+.blueLineQuote {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  border:1px solid #375978;
+  border-radius:14px;
+  background:linear-gradient(140deg,#1d3448,#122333);
+  padding:10px;
+}
+.blueLineLegend {
+  padding-bottom:7px;
+  border-bottom:1px solid #38536a;
+  color:#c8d8e6;
+  font-size:12px;
+}
+.blueLineLegend span:first-child { color:#a3d4ff; }
+.blueLineLegend span:nth-child(2) { color:#80ebd5; }
+.blueLineLegend span:nth-child(-n+2)::before { content:""; width:16px; border-top:3px solid #68f0d0; }
+.blueLineLegend span:first-child::before { border-top:3px dashed #75bbff; }
+.blueLineRow strong { display:flex; align-items:center; gap:5px; font-size:15px; }
+.blueLineQuote p { margin:0; color:#cddced; font-size:13px; line-height:1.5; }
+.blueLineQuote [data-blue-line-ready] strong { color:#8ee9cd; font-size:15px; }
+.blueLineQuote .blueLineStory { margin-top:6px; color:#ffdfae; }
+.blueLinePlanner .action { width:100%; min-height:46px; }
+@media (max-width:380px) {
+  .blueLinePlanner { font-size:12px; }
+  .blueLineQuote { padding:8px; }
+  .blueLineLegend { font-size:11px; }
+  .blueLineLegend span { gap:3px; }
+  .blueLineLegend span:nth-child(-n+2)::before { width:12px; }
+}

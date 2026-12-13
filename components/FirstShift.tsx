@@ -17,6 +17,7 @@ type City = ShiftSnapshot & TimingSnapshot & {
 type Props = {
   game: City; story: FirstShiftStory; busy: boolean;
   journalRef?: React.Ref<HTMLDetailsElement>;
+  line?: 'available' | 'ready';
   onAction: (action: string) => void;
   onPlan?: () => void;
   onPrepare: (type: ShiftOption['type']) => void;
@@ -152,7 +153,7 @@ export function FirstShift(props: Props) {
   const open = story.phase === 'open';
   const forecast = useMemo(() => open ? shiftForecast(game, hours) : null, [game, hours, open]);
   const title = !open ? story.phase === 'planning' ? 'Как подготовить базу IV' : 'Центр колонии улучшается'
-    : story.finale ? 'Дорога домой' : story.count === 2 ? 'Обе записи получены' : 'Где зажечь свет?';
+    : story.finale ? props.line === 'ready' ? 'Чай на всех' : 'Дорога домой' : story.count === 2 ? 'Обе записи получены' : 'Где зажечь свет?';
   return <details className="gameDetails firstShift" ref={journalRef} data-first-shift={story.phase}>
     <summary>
       <svg width="46" height="38" viewBox="0 0 46 38" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -170,9 +171,18 @@ export function FirstShift(props: Props) {
             ? 'Лида прислала два наряда. С чего начнём? Каждый готовый объект откроет запись. Можно построить оба.'
             : 'Одна запись уже в журнале. Заверши второй объект, чтобы собрать обе.'}</p>}
         {story.finale && <div className="firstShiftFinale" data-shift-finale>
+          {props.line === 'ready' ? <>
+            <strong>«Рассвет», дом 1 · После смены</strong>
+            <p>Лида вернула Саше рисунок. На синей линии появились крошечные следы от ботинок. У самого порога их было столько, что карандаш порвал бумагу.</p>
+            <p>«Я только тебя ждала», — сказала Саша и достала из шкафа остальные кружки.</p>
+          </> : <>
           <strong>«Рассвет», дом 1 · Утро</strong>
           <p>Саша положила на стол листок. Синим карандашом она нарисовала две шахты, дом и дорожку между ними.</p>
           <p>«Здесь же нет дороги», — сказала Лида. Саша подвинула к ней карандаш. «Мам, а как вы ночью найдёте чай?»</p>
+          </>}
+          {props.line && <button type="button" className="miniButton" data-shift-line disabled={busy} onClick={() => onAction('shiftLine')}>
+            Синяя линия<GameIcon name="arrow" size={14} />
+          </button>}
         </div>}
         {forecast ? <>
           <div className="firstShiftHours" role="group" aria-label="Через сколько вернёшься">

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.38-beta.1 — Blue Line
+- Turn Sasha’s drawing into a mine-to-home route on the city map. Highlight existing and missing sections, compare endpoints and show the total, remaining credits, space and comfort before purchase.
+- Minimize new panels, then distance. Recompute the reviewed plan under the city lock and charge 50 credits per new section in a single transaction. Reuse roads and handle adjacent buildings without payment.
+- Restore the tea scene from the current layout. Support older colonies and the standalone demo without save migrations or new rewards.
+- Cover blocked maps, moved endpoints, changed quotes and concurrent purchases. Exercise the journal, route picker, cancellation, payment and return in the offline walkthrough.
+
 ## 1.14.37-beta.1 — First shift
 - Connect the first claimed address letter with a plan for HQ4, its paid upgrade timer and the new city journal. Restore both shift notes from built sites in either order and unlock the ending with all six letters.
 - Compare the spendable ore and credits after one, four or eight hours with no new construction, another mine or a habitat. Include completion times, reserved storage, ongoing research, fractional income and active bonuses.

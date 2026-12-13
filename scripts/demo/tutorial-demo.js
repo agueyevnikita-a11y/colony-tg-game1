@@ -9,6 +9,7 @@ import { colonyUnlocks } from '@/lib/game/unlocks';
 import { TUTORIAL_STEPS, tutorialConditionMet } from '@/lib/game/tutorial';
 import { quoteFoundry, availableFoundryLinks, availableFoundryRecipes, foundryQueueCapacity, collectableFoundryJobs } from '@/lib/game/foundry';
 import { DECOR_CATALOG, decorByType, decorRequirements } from '@/lib/game/decor';
+import { confirmBlueLine } from '@/lib/game/blue-line';
 import { ARTIFACTS, EXPEDITION_EVENTS, artifactByRoll, expeditionByKey, expeditionSlots } from '@/lib/game/expeditions';
 import { quoteExpeditionSettlement } from '@/lib/game/expedition-quote';
 import {
@@ -131,6 +132,10 @@ export function createTutorialDemo(time = Date.now()) {
   function cellIsFree(x, y) {
     return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < game.gridSize && y < game.gridSize
       && ![...game.buildings, ...game.decor].some(item => item.x === x && item.y === y);
+  }
+
+  function addDecor(type, x, y) {
+    game.decor.push({ type, x, y, id: id('Decor-' + type, game.decor) });
   }
 
   function needsForecastClock() {
@@ -514,9 +519,17 @@ export function createTutorialDemo(time = Date.now()) {
         const cfg = decorByType(type);
         guard(cfg && decorRequirements(cfg, s.hq_level, game.research.completed).unlocked, 'Этот декор пока закрыт.');
         apply({ credits: cfg.credits }, -1);
-        game.decor.push({ type, x, y, id: id('Decor-' + type, game.decor) });
+        addDecor(type, x, y);
         reserve();
         return;
+      }
+      case '/api/game/decor/route': {
+        guard(decorRequirements(DECOR_CATALOG.road, s.hq_level, game.research.completed).unlocked, 'Настил пока закрыт.');
+        const plan = confirmBlueLine(game, body);
+        apply({ credits: plan.cost }, -1);
+        reserve();
+        for (const cell of plan.missing) addDecor('road', cell.x, cell.y);
+        return { sections: plan.missing.length, cost: plan.cost };
       }
       case '/api/game/decor/remove': {
         const index = game.decor.findIndex(item => item.id === body.decorId);

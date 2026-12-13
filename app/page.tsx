@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CityGrid } from '@/components/CityGrid';
+import { BlueLineMark, BlueLinePlanner, firstBlueLine } from '@/components/BlueLinePlanner';
 import { CityActionDock } from '@/components/CityActionDock';
 import { CityActionSheet } from '@/components/CityActionSheet';
 import { BuildingCatalog, type BuildingCategory } from '@/components/BuildingCatalog';
@@ -171,6 +172,9 @@ export default function Home() {
   const placementRef = useRef<HTMLDivElement>(null);
   const [moveDecorId, setMoveDecorId] = useState<string | null>(null);
   const [decorPlacementType, setDecorPlacementType] = useState<string | null>(null);
+  const [lineOrigin, setLineOrigin] = useState<{
+    owner: string; from: 'firstShift' | 'map'; start: NonNullable<ReturnType<typeof firstBlueLine>>;
+  } | null>(null);
   const [selectedDecorId, setSelectedDecorId] = useState<string | null>(null);
   const [decorMapFocus, setDecorMapFocus] = useState<{ owner: string; id: string; requestId: number } | null>(null);
   const decorMapFocusVersion = useRef(0);
@@ -253,6 +257,8 @@ export default function Home() {
     tab === 'build' && subsections.build === 'expeditions');
   const stationStory = game ? minuteStory(game) : null;
   const chapter = useMemo(() => firstShift(game), [game]);
+  const defaultLine = useMemo(() => game?.tutorial?.completed && !game.limited ? firstBlueLine(game) : null, [game]);
+  const lineActive = lineOrigin?.owner === planOwner && tab === 'city' && subsections.city === 'map';
   const hasAddress = stationStory?.complete && !!addressStory(game);
   const selectedSupplyKey = supplyFocus.owner === planOwner ? supplyFocus.key : null;
   const selectedSupply = supplyProjects.find(project => project.id === selectedSupplyKey)
@@ -363,6 +369,7 @@ export default function Home() {
   }, [tab, subsections]);
 
   function showSection(nextTab: Tab, section: string, site: MapSite | null = null) {
+    setLineOrigin(null);
     setMapSite(site);
     setInspectorOpen(false);
     setDecorMapFocus(null);
@@ -427,6 +434,7 @@ export default function Home() {
   }
 
   function openSection(nextTab: Tab) {
+    setLineOrigin(null);
     setMapSite(null);
     clearProductionQueueFocus();
     setArtifactExpedition(null);
@@ -512,9 +520,10 @@ export default function Home() {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = action;
-    } else if (action === 'map') {
+    } else if (action === 'map' || action === 'blueLine' || action === 'shiftLine') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
+      if (action !== 'map' && defaultLine) setLineOrigin({ owner: planOwner, from: action === 'shiftLine' ? 'firstShift' : 'map', start: defaultLine });
       guideNavigationPending.current = 'map';
     } else if ((action === 'planned_production' && order) || (action === 'lab_batch' && labBatch) || (action === 'production' && storyBatch)) {
       const batch = order ?? (action === 'lab_batch' ? labBatch! : storyBatch!);
@@ -710,18 +719,18 @@ export default function Home() {
       if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       if (helpOpen) { setHelpTopic(null); return; }
       if (inspectorOpen) { setInspectorOpen(false); setMapSite(null); return; }
-      if (placementType || decorPlacementType || moveBuildingId || moveDecorId) { cancelMapAction(); return; }
+      if (lineActive || placementType || decorPlacementType || moveBuildingId || moveDecorId) { cancelMapAction(); return; }
       if (tab === 'city' && subsections.city === 'map' && (selectedBuildingId || selectedDecorId)) { setSelectedBuildingId(null); setSelectedDecorId(null); return; }
       if (tab === 'social' && subsections.social === 'friends' && viewedCity) { setViewedCity(null); return; }
       if (subsections[tab] !== DEFAULT_SUBSECTIONS[tab]) { openSubsection(DEFAULT_SUBSECTIONS[tab]); return; }
       openSection('city'); showSection('city', 'map');
     };
-    const visible = !!game && !game.limited && !!game.profile?.profile_completed_at && (helpOpen || inspectorOpen || tab !== 'city' || subsections.city !== 'map' || !!placementType || !!decorPlacementType || !!moveBuildingId || !!moveDecorId || (subsections.city === 'map' && (!!selectedBuildingId || !!selectedDecorId)));
+    const visible = !!game && !game.limited && !!game.profile?.profile_completed_at && (helpOpen || inspectorOpen || lineActive || tab !== 'city' || subsections.city !== 'map' || !!placementType || !!decorPlacementType || !!moveBuildingId || !!moveDecorId || (subsections.city === 'map' && (!!selectedBuildingId || !!selectedDecorId)));
     app.BackButton.onClick(back);
     if (visible) app.BackButton.show(); else app.BackButton.hide();
     return () => { app.BackButton?.offClick(back); app.BackButton?.hide(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, tab, subsections, helpOpen, inspectorOpen, viewedCity, placementType, decorPlacementType, moveBuildingId, moveDecorId, selectedBuildingId, selectedDecorId, game?.limited, game?.profile?.profile_completed_at]);
+  }, [phase, tab, subsections, helpOpen, inspectorOpen, viewedCity, lineOrigin, placementType, decorPlacementType, moveBuildingId, moveDecorId, selectedBuildingId, selectedDecorId, game?.limited, game?.profile?.profile_completed_at]);
 
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -1025,6 +1034,7 @@ export default function Home() {
 
   function cancelMapAction() {
     if (busy || placementGuard.current) return;
+    if (lineActive) return navigateGuide(lineOrigin.from);
     returnToShift();
     returnToGuide.current = Boolean(placementType && game?.tutorial?.current?.targetBuilding === placementType);
     setMapSite(null);
@@ -1142,7 +1152,7 @@ export default function Home() {
     ? alloyPlan(workshop, storyGoal.cost.parts)?.order : null;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
   const hasFoundry = (game.buildings ?? []).some((building: any) => building.type === 'foundry');
-  const editingMap = Boolean(placementType || decorPlacementType || moveBuildingId || moveDecorId);
+  const editingMap = Boolean(lineActive || placementType || decorPlacementType || moveBuildingId || moveDecorId);
   const suggestedLocation = activeSite ? `${activeSite.x + 1}:${activeSite.y + 1}` : undefined;
   const totalCells = Number(game.gridSize ?? 6) ** 2;
   const queue = constructionQueue(game.buildings ?? [], Boolean(s.premium));
@@ -1224,6 +1234,7 @@ export default function Home() {
         </>}
       {tab === 'city' && subsections.city === 'map' && chapter && <div hidden={editingMap}>
           <FirstShift game={game} key={'first-shift:' + planOwner} story={chapter} busy={busy}
+            line={defaultLine ? defaultLine.plan?.cost === 0 ? 'ready' : 'available' : undefined}
             journalRef={firstShiftRef} onAction={navigateGuide} onRefresh={() => { void refresh(); }}
             onPlan={game.supplyProjects?.unlocked && !cargo.cargoDraft
               ? () => compareTarget(upgradeTarget(chapter.hq.id, 4)) : undefined}
@@ -1245,8 +1256,11 @@ export default function Home() {
             {hasFoundry && <button type="button" className="miniButton" aria-pressed={productionNetworkVisible} onClick={() => setProductionNetworkVisible(value => !value)}>
               <GameIcon name="network" size={17} />{productionNetworkVisible ? 'Скрыть связи' : 'Связи цехов'}
             </button>}
+            {defaultLine && <button type="button" className="miniButton blueLineEntry" disabled={busy} onClick={() => navigateGuide('blueLine')}>
+              <BlueLineMark />Синяя линия<GameIcon name="arrow" size={14} />
+            </button>}
           </div>}
-          {editingMap && <div className="mapModeBar">
+          {editingMap && !lineActive && <div className="mapModeBar">
             <div className="mapModeItem">
               {placementType ? <BuildingArt type={placementType} /> : decorPlacementType ? <DecorArt type={decorPlacementType} /> : <GameIcon name="move" size={22} />}
               <div><strong>{plannedName || 'Перемещение'}</strong>
@@ -1268,7 +1282,14 @@ export default function Home() {
               {Number(s.hq_level) < 5 && <button type="button" className="miniButton" onClick={() => navigateGuide('upgrade_hq')}>Открыть базу</button>}
             </div>}
           </div>}
-          <CityGrid
+          <BlueLinePlanner key={'line:' + planOwner} game={game} busy={busy} story={!!chapter?.finale}
+            start={lineActive ? lineOrigin.start : null} onClose={cancelMapAction} onAction={navigateGuide}
+            onRefresh={refresh} onConfirm={async plan => {
+              const data = await api('/api/game/decor/route', plan);
+              return data.result;
+            }}>
+          {blueLine => <CityGrid
+            blueLine={blueLine}
             buildings={game.buildings ?? []}
             decor={game.decor ?? []}
             catalog={game.catalog ?? []}
@@ -1299,7 +1320,8 @@ export default function Home() {
             effect={equippedEffect}
             badge={equippedBadge}
             onCell={handleCityCell}
-          />
+          />}
+          </BlueLinePlanner>
           {site && <div className="placementConfirmation" ref={placementRef} tabIndex={-1}
             data-foundry-site-preview={planningFoundry || undefined} aria-label="Подтверждение места">
             <div className="placementLocation"><strong>{plannedName} · {site.x + 1}:{site.y + 1}</strong>
@@ -1319,7 +1341,7 @@ export default function Home() {
               <button type="button" className="miniButton" disabled={busy} onClick={changeSite}>Другое место</button>
             </div>
           </div>}
-          {editingMap && <div className="mapFeedback" ref={mapFeedbackRef}>
+          {editingMap && !lineActive && <div className="mapFeedback" ref={mapFeedbackRef}>
             {constructionNotice('map')}
             {checkingSite && !movingFoundry && <>
               <ResourceShortage cost={placementCost} resources={s} />

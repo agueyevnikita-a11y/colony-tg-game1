@@ -5,7 +5,7 @@ import { actionSound } from '../lib/client/action-sounds.ts';
 test('only confirmed foreground game mutations receive an action sound', () => {
   assert.equal(actionSound('/api/game/build'), 'build');
   assert.equal(actionSound('/api/game/building/upgrade'), 'build');
-  for (const path of ['/api/game/decor/place', '/api/game/research/start', '/api/game/foundry/start', '/api/game/contracts/complete', '/api/season/claim', '/api/shop/equip']) {
+  for (const path of ['/api/game/decor/place', '/api/game/decor/route', '/api/game/research/start', '/api/game/foundry/start', '/api/game/contracts/complete', '/api/season/claim', '/api/shop/equip']) {
     assert.equal(actionSound(path), 'success');
     assert.equal(actionSound(path, true), null);
   }
