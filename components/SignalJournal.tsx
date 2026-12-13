@@ -66,6 +66,9 @@ export function SignalJournal({ colonyName, tutorialStep, conditionMet, graduate
     if (mine) {
       entries.push({ source: 'Карта жил', text: 'Сверили показания буров. Чем ближе к одной из рудных жил, тем короче пауза. На самой жиле мы услышали четвёртый удар.' });
       headline = 'В глубине шахты услышали четвёртый удар';
+      if (flight.kind === 'research' || flight.kind === 'build' || flight.kind === 'launch') {
+        entries.push({ source: 'Старший смены', text: 'Остановили все буры. Стук остался. Попроси пилота включить самописец за городской чертой.' });
+      }
     }
     if (surveyed) {
       entries.push({ source: 'Отчёт экспедиции', text: 'За пределами города в паузе слышен слабый четвёртый импульс. Он приходит со стороны нашей шахты.' });

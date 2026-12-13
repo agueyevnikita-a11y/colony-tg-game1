@@ -84,6 +84,7 @@ async function run() {
   assert.equal(journal().getAttribute('data-story-chapter'), '1');
   assert.equal(find('.signalLog').length, 0);
   assert.doesNotMatch(text(journal()), /самописец|Расшифровка/);
+  assert.ok(!buttons().includes('+8 ч'));
   await tap('Забрать запас');
   await tap('Подсказка', 'summary');
   await tap('Выбрать место');
@@ -172,6 +173,7 @@ async function run() {
   assert.equal(journal().getAttribute('data-story-chapter'), '3');
   await tap(/Три импульса/, 'summary');
   assert.doesNotMatch(text(journal()), /Экспедиционные протоколы|К экспедициям|четвёртый удар/);
+  assert.match(text(find('.labOrderEstimate')[0]), /1 цикл.*85 руды/);
   await tap(/Проверить шахту/);
   assert(find('[data-research-target="extraction_ai"]').length);
   await tap('К производству деталей', 'button', '.researchPlanActions');
@@ -179,19 +181,36 @@ async function run() {
   await tap(/^Подставить 1 цикл/);
   await tap(/^Запустить( плавку)? · 1 цикл$/);
   await tap('К цели на карте');
-  for (let hour = 0; hour < 9; hour++) await tap('+1 ч');
-  await tap('К технологии');
-  await tap('Кредиты за контракты', 'button', '.researchPlanActions');
+  assert.match(text(find('.colonyNextStep')[0]), /Плавка уже оплачена/);
+  await tap('+8 ч');
+  const report = () => text(find('.shiftReport')[0]);
+  assert.match(report(), /Отчёт смены за 8 ч/);
+  assert.match(report(), /Детали\s*\+35/);
+  assert.match(report(), /Наука\s*\+15[89]/);
+  assert.doesNotMatch(report(), /забрать/i);
+  await tap('К контрактам', 'button', '.colonyNextStep');
+  assert.match(text(find('.contractStoryGoal')[0]), /Адаптивная добыча/);
+  assert.equal(find('.contractCreditPick').length, 1);
+  await tap('Как сберечь 220 руды', 'summary');
+  assert.match(text(find('.contractAlternative')[0]), /2 цикла.*170 руды и 80 энергии.*10 мин/);
+  await tap('Как сберечь 220 руды', 'summary');
+  assert.equal(find('.shiftRibbon').length, 1);
   const oreContract = find('button').find(el => el.getAttribute('data-contract-action')?.startsWith('contract-0-'));
   assert(oreContract);
   await tap('Выполнить контракт', 'button[data-contract-action="' + oreContract.getAttribute('data-contract-action') + '"]');
-  await tap('Карта', 'button.sectionTab');
+  await tap('К цели на карте', 'button', '.contractStoryGoal');
+  assert.match(report(), /Отчёт смены за 8 ч/);
+  assert.match(text(find('.goalFunded')[0]), /Науки, деталей и кредитов хватает/);
+  await tap('Закрыть отчёт смены');
+  assert.equal(find('.shiftReport').length, 0);
   await tap('К технологии');
   await tap('Начать исследование «Адаптивная добыча»', 'button', '.researchPlanActions');
   await tap('Город', 'button.tab');
   await tap('Карта', 'button.sectionTab');
   assert.doesNotMatch(text(journal()), /четвёртый удар/);
+  assert.equal(find('.shiftReport').length, 0);
   await tap('+1 ч');
+  assert.match(report(), /Изучено.*Адаптивная добыча/);
   assert.match(text(journal()), /четвёртый удар/);
   assert.match(text(find('.colonyNextStep')[0]), /Энергетическая решётка/);
   await tap('Магазин');
@@ -217,8 +236,9 @@ async function run() {
   assert.ok(find('input').find(el => el.name === 'colonyName')?.value !== 'Луна 01');
   assert(find('dialog[open]').length);
   assert.doesNotMatch(text(host.querySelector('.signalJournal')), /четвёртый удар/);
+  assert.equal(host.querySelector('.shiftReport'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, mining, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

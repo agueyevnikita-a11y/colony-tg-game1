@@ -28,18 +28,25 @@ export function signalPlan({ buildings, research, development, pinnedKey, now }:
     ?? buildings.find(b => b.type === 'expedition_center');
   const completedKeys = Array.isArray(research?.completed) ? research.completed : [];
   const completedSet = new Set<string>(completedKeys);
+  const expeditionsUnlocked = development?.expeditionsUnlocked ?? completedSet.has('expedition_protocols');
   const flight = firstFlight({
     expeditions: development?.expeditions, started: development?.flightsStarted, completed: development?.flightsCompleted,
     launches: development?.expeditionsEnabled !== false,
-    unlocked: development?.expeditionsUnlocked ?? completedSet.has('expedition_protocols'),
+    unlocked: expeditionsUnlocked,
     hqLevel, centerStatus: center?.status, now,
   });
   const plannedResearchKey = pinnedKey && completedSet.has(pinnedKey)
     && ['basic_theory', 'extraction_ai', 'expedition_protocols'].includes(pinnedKey) ? null : pinnedKey;
-  const followFlight = !plannedResearchKey && flight.kind !== 'unavailable' && flight.kind !== 'done';
   const mining = research?.catalog?.find(item => item.key === 'extraction_ai');
-  const followMine = !plannedResearchKey && !followFlight && !!mining
-    && completedSet.has('basic_theory') && !completedSet.has('extraction_ai');
+  const protocols = research?.catalog?.find(item => item.key === 'expedition_protocols');
+  // At HQ2 the mine is already reachable. Keep the flight branch as soon as the player
+  // commits to HQ3, has legacy access, or explicitly chooses the protocols.
+  const mineFirst = flight.kind === 'research' && !expeditionsUnlocked && !research?.active
+    && hqLevel === 2 && hq?.status === 'active' && !!protocols && hqLevel < protocols.unlockHq
+    && !!mining && hqLevel >= mining.unlockHq;
+  const followMine = !plannedResearchKey && !!mining && completedSet.has('basic_theory') && !completedSet.has('extraction_ai')
+    && (mineFirst || flight.kind === 'unavailable' || flight.kind === 'done');
+  const followFlight = !plannedResearchKey && !followMine && flight.kind !== 'unavailable' && flight.kind !== 'done';
   let workshopGoal: SignalGoal | undefined;
   if (!research?.active) {
     if (followFlight && flight.kind === 'build' && !center) {
@@ -54,5 +61,11 @@ export function signalPlan({ buildings, research, development, pinnedKey, now }:
       }
     }
   }
-  return { flight, plannedResearchKey, followFlight, followMine, workshopGoal, completedKeys, completedSet };
+  // The protocols have no parts cost, but a player can fund the research at the hub.
+  const needProtocols = protocols && flight.kind === 'research' && (followFlight || plannedResearchKey === protocols.key)
+    && hqLevel >= protocols.unlockHq && completedSet.has('basic_theory') && !completedSet.has(protocols.key)
+    && research?.labStatus === 'active' && !research?.active;
+  const contractGoal: SignalGoal | undefined = needProtocols
+    ? { name: protocols.name, cost: protocols.cost, kind: 'research' } : workshopGoal;
+  return { flight, plannedResearchKey, followFlight, followMine, workshopGoal, contractGoal, completedKeys, completedSet };
 }

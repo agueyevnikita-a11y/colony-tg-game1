@@ -1,0 +1,26 @@
+.shiftReport, .shiftRibbon {
+  min-width:0; margin:0 0 10px;
+  border:1px solid rgba(219,182,117,.32); border-radius:15px;
+  background:radial-gradient(ellipse at 2% 0%,rgba(221,148,59,.14),transparent 65%),#11222b;
+  overflow-wrap:anywhere; color:#f0d7a2;
+}
+.shiftReport { padding:8px 12px 12px; }
+.shiftHeading, .shiftRibbon, .shiftRibbon button, .shiftDismiss { display:flex; align-items:center; gap:9px; }
+.shiftHeading>svg { flex:none; }
+.shiftHeading>div { min-width:0; flex:1; }
+.colonyApp .shiftHeading h2 { margin:0; font-size:14px; line-height:1.35; color:#ffe2ae; }
+.shiftHeading span { font-size:11px; color:#c2d5d8; }
+.shiftDismiss, .shiftRibbon button {
+  min-height:44px; margin:0; padding:0 6px; border:0; color:inherit; background:transparent;
+  font:inherit; font-size:12px; cursor:pointer;
+}
+.shiftDismiss { flex:none; width:44px; justify-content:center; }
+.shiftHeading .shiftDismiss { margin-right:-8px; }
+.shiftRibbon button:first-child { flex:1; padding-left:12px; }
+.shiftGains { display:flex; gap:6px 16px; flex-wrap:wrap; padding-top:9px; margin-top:5px; border-top:1px solid var(--line); }
+.shiftGains .gameAmount { display:inline-flex; align-items:center; gap:4px; font-size:13px; font-weight:700; color:#a3f0d2; font-variant-numeric:tabular-nums; }
+.shiftGains .amountLabel { color:#c6d6dd; font-weight:400; font-size:12px; }
+.colonyApp .shiftReport p { display:flex; align-items:center; gap:6px; margin:8px 0 0; color:#d5e7ee; line-height:1.45; font-size:12px; }
+.shiftReport p svg { flex:none; }
+.colonyApp .shiftReport .shiftLimit, .colonyApp .shiftBlocked p { color:#e7c994; }
+.shiftBlocked .miniButton { min-height:44px; margin:7px 0 0; }

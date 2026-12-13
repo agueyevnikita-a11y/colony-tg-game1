@@ -271,3 +271,105 @@ test('first evening: pay for the actual lab and finish basic theory within an ho
     assert.equal(getState().state.credits, 874);
   }
 });
+
+test('first morning: one eight-hour break covers mining science, one paid cycle and a refreshed shipment', async () => {
+  const { getState, advance, build, smelt, study, call, refresh } = await reachBase({ hubWait: 45 });
+  await smelt(3);
+  advance(900);
+  await build('research_lab', 3, 3);
+  advance(300 + 1000);
+  await study('basic_theory');
+  advance(300);
+  const mining = researchByKey('extraction_ai');
+  assert.equal(getState().state.science, 1);
+  assert.equal(getState().state.parts, 25);
+  await smelt(1, { requestId: 'overnight' });
+  const before = getState();
+  assert.equal(before.returnReport, null);
+  advance(8 * hour);
+  const morning = getState();
+  const report = morning.returnReport;
+  assert.equal(report.seconds, 8 * hour);
+  assert.equal(report.incomeSeconds, 8 * hour);
+  assert.equal(report.gains.parts, 35);
+  assert.equal(report.gains.ore, 960);
+  assert.equal(report.gains.science, 158);
+  for (const [key, gain] of Object.entries(report.gains)) {
+    assert.equal(gain, morning.state[key] - before.state[key], key);
+  }
+  assert.equal(morning.state.science, 159);
+  assert.equal(morning.state.science, mining.science);
+  assert.equal(morning.state.parts, 60);
+  assert.equal(morning.activeJobs.length, 0);
+  assert.equal(report.blockedParts, 0);
+  assert.notEqual(morning.contractsInfo.nextAt, before.contractsInfo.nextAt);
+  advance(0);
+  assert.equal(getState(), morning);
+  const repeated = refresh();
+  assert.equal(repeated.returnReport, null);
+  assert.equal(repeated.state, morning.state);
+  assert.equal(refresh(), repeated);
+  assert.equal((await smelt(1, { requestId: 'overnight' })).result.alreadyStarted, true);
+  assert.equal(getState(), repeated);
+  const oreOffer = morning.contracts.find(order => order.resource === 'ore');
+  await call('contracts/complete', { contractId: oreOffer.id });
+  await study(mining.key);
+  assert.equal(getState().state.science, 0);
+  assert.equal(getState().state.parts, 20);
+  assert.equal(getState().returnReport, null);
+  advance(mining.timeSec);
+  assert.ok(getState().research.completed.includes(mining.key));
+});
+
+test('return report follows the passive horizon, completed work and a single settlement only', async () => {
+  const { getState, study, advance, build } = await startLab();
+  advance(300 + 1000);
+  await study('basic_theory');
+  await build('mine', 1, 1);
+  const before = getState();
+  advance(24 * hour);
+  const after = getState();
+  assert.equal(after.returnReport.seconds, 24 * hour);
+  assert.equal(after.returnReport.incomeSeconds, 8 * hour);
+  assert.deepEqual(after.returnReport.completedBuildings, ['mine']);
+  assert.deepEqual(after.returnReport.completedResearch, ['basic_theory']);
+  assert.equal(after.returnReport.gains.science, 158);
+  assert.equal(after.returnReport.gains.ore, after.state.ore - before.state.ore);
+  advance(1);
+  assert.equal(getState().returnReport, null);
+  advance(8 * hour);
+  assert.deepEqual(getState().returnReport.completedBuildings, []);
+  assert.deepEqual(getState().returnReport.completedResearch, []);
+  const fresh = start();
+  assert.equal(fresh.getState().returnReport, null);
+  assert.equal(fresh.getState().state.science, 0);
+  assert.equal(fresh.getState().state.ore, 1100);
+  assert.equal(fresh.getState().activeJobs.length, 0);
+});
+
+test('a full warehouse reports whole issued cycles separately from blocked parts', async () => {
+  const { getState, advance, smelt, build } = await reachBase();
+  advance(8 * hour);
+  for (let batch = 0; batch < 6; batch++) {
+    await smelt(6);
+    advance(8 * hour);
+  }
+  await smelt(5);
+  advance(8 * hour);
+  const full = getState();
+  assert.equal(full.state.parts, full.caps.parts);
+  assert.equal(full.returnReport.gains.parts, 140);
+  assert.equal(full.returnReport.blockedParts, 35);
+  assert.equal(full.activeJobs.length, 1);
+  advance(8 * hour);
+  assert.equal(getState().returnReport.gains.parts, 0);
+  assert.equal(getState().returnReport.gains.ore, 0);
+  assert.equal(getState().returnReport.blockedParts, 35);
+  await build('research_lab', 3, 3);
+  assert.equal(getState().returnReport, null);
+  assert.equal(getState().activeJobs.length, 0);
+  assert.equal(getState().state.parts, full.caps.parts - 80 + 35);
+  advance(8 * hour);
+  assert.equal(getState().returnReport.gains.parts, 0);
+  assert.equal(getState().returnReport.blockedParts, 0);
+});

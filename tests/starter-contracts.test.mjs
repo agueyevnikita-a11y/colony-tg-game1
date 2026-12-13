@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import ui from '../scripts/demo/mini-ui.cjs';
 import { loadComponent } from './render-component.mjs';
 
 const { ContractsPanel } = loadComponent('components/ContractsPanel.tsx');
@@ -80,4 +81,81 @@ test('the contract warning protects the same ore as the recommended lab batch an
   assert.match(panel(null, { resources, labBudget: proposed }), /предложенной плавки и исследовательского центра не хватит.*>55</);
   const prepaid = { order: null, incoming: 105 };
   assert.doesNotMatch(panel(null, { resources, contracts: [ore, parts], labBudget: prepaid }), /contractForecast/);
+});
+
+const mineGoal = { name: 'Адаптивная добыча', cost: { credits: 1200, parts: 40 }, kind: 'research' };
+const morning = { storyGoal: mineGoal, buildings: [hub, { type: 'research_lab' }],
+  resources: { ore: 500, parts: 60, credits: '550', hq_level: 2 } };
+
+test('only the smallest available ore lot covering the story credit gap is marked', () => {
+  const page = panel(null, { ...morning, contracts: [
+    { ...ore, id: 'large', amount: 350 }, parts, { ...ore, id: 'poor', amount: 200, credit_reward: 649 },
+    { ...ore, id: 'expired', amount: 100, expires_at: '2000-01-01' },
+    { ...ore, id: 'bad', amount: 100, expires_at: '?' }, ore, { ...ore, id: 'equal' },
+  ] });
+  assert.match(page, /Цель «Адаптивная добыча».*Нужно ещё.*>650</);
+  assert.match(rows(page).ore, /contractCreditPick/);
+  assert.equal(page.match(/contractCreditPick/g).length, 1);
+  assert.match(rows(page).parts, /После продажи для цели «Адаптивная добыча» не хватит.*>30<.*data-contract-action="parts"/);
+  assert.doesNotMatch(page, /К цели на карте/);
+  assert.doesNotMatch(panel(null, { ...morning, resources: { ...morning.resources, ore: 299 } }), /contractCreditPick/);
+  assert.doesNotMatch(panel(null, { ...morning, resources: { ...morning.resources, credits: 549 } }), /contractCreditPick/);
+  assert.doesNotMatch(panel(null, { ...morning, resources: { ...morning.resources, credits: 1200 } }), /contractCreditPick/);
+});
+
+test('story credit guidance shows actual material gaps and leaves the tutorial alone', () => {
+  const options = { ...morning, storyGoal: { name: 'База уровня 3', kind: 'building', cost: HQ_UPGRADES[3].cost },
+    resources: { ore: 1200, parts: 160, credits: 300, hq_level: 2 } };
+  const page = panel(null, options);
+  assert.match(page, /Нужно ещё.*>500<.*На складе пока не хватает.*>20</);
+  assert.match(rows(page).ore, /contractCreditPick.*После продажи для цели «База уровня 3» не хватит.*>100<.*Выполнить контракт/);
+  assert.doesNotMatch(page, /К цели на карте|Кредитов хватает/);
+  const tutorial = panel({ ...first, conditionMet: true }, options);
+  assert.match(tutorial, /К награде на карте/);
+  assert.doesNotMatch(tutorial, /contractStoryGoal|contractCreditPick|К цели на карте/);
+});
+
+test('after a confirmed sale the map shortcut waits for the real balance and still shows missing parts', async t => {
+  const { window, document } = ui;
+  Object.assign(globalThis, { window, document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import('react-dom/client');
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  t.after(async () => { await act(() => root.unmount()); document.body.removeChild(host); });
+  let opened = 0;
+  const calls = [];
+  const render = credits => act(() => root.render(createElement(ContractsPanel, {
+    ...morning, contracts: [ore], resources: { ...morning.resources, parts: 15, credits }, busy: false,
+    onComplete: async contractId => {
+      calls.push(contractId);
+      return { ok: true, result: { contractId, resource: 'ore', amount: 300, credits: 650 } };
+    },
+    onMap: () => { opened++; },
+  })));
+  await render(550);
+  assert.deepEqual(calls, []);
+  await act(async () => host.querySelector('[data-contract-action="ore"]').click());
+  assert.deepEqual(calls, ['ore']);
+  assert.doesNotMatch(host.textContent, /К цели на карте/);
+  await render(1200);
+  assert.match(host.textContent, /Кредитов хватает.*На складе пока не хватает.*25.*К цели на карте/);
+  assert.equal(opened, 0);
+  await act(() => host.querySelector('.contractStoryGoal').querySelector('button').click());
+  assert.equal(opened, 1);
+});
+
+test('the optional delivery saves ore only if the alloy fits, finishes before expiry and keeps all research parts', () => {
+  const links = [{ id: 'oven', level: 1, type: 'foundry', status: 'active', x: 1, y: 2 },
+    { id: 'mine', level: 1, type: 'mine', status: 'active', x: 0, y: 2 }];
+  const stock = { ...morning.resources, ore: 974, credits: 874, energy: 1043 };
+  const delivery = { ...parts, amount: 70, credit_reward: 1470 };
+  const workshop = { partsCapacity: 800, jobs: [] };
+  const options = { ...morning, workshop, buildings: [...morning.buildings, ...links], resources: stock,
+    contracts: [{ ...ore, amount: 390, credit_reward: 1147 }, delivery] };
+  const view = patch => panel(null, { ...options, ...patch });
+  assert.match(view(), /сберечь 220 руды.*70 деталей.*40 для исследования.*связь с шахтой.*170 руды и 80 энергии.*10 мин/);
+  for (const patch of [{ resources: { ...stock, energy: 79 } }, { workshop: { ...workshop, partsCapacity: 120 } },
+    { workshop: { ...workshop, jobs: [{}] } }, { contracts: [ore, { ...delivery, expires_at: new Date(Date.now() + 120000).toISOString() }] }]) {
+    assert.doesNotMatch(view(patch), /contractAlternative/);
+  }
 });

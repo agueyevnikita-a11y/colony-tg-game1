@@ -73,7 +73,7 @@ export const RESEARCH_TREE: ResearchConfig[] = [
   {
     key: 'extraction_ai', branch: 'resources', name: 'Адаптивная добыча', emoji: '⛏️',
     description: 'Алгоритмы распределения буровых циклов по наиболее перспективным зонам.',
-    unlockHq: 2, labLevel: 1, science: 160, cost: { credits: 1200, parts: 40 }, timeSec: 1200, prereqs: ['basic_theory'],
+    unlockHq: 2, labLevel: 1, science: 159, cost: { credits: 1200, parts: 40 }, timeSec: 1200, prereqs: ['basic_theory'],
     effectText: '+7% к производству руды',
   },
   {

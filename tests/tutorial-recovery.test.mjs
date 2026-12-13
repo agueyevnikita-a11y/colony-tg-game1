@@ -64,7 +64,7 @@ test('after xenology, suggestions respect enabled modes without replacing an exp
     }));
   }
   assert.match(guide(true), /Экспедиционные протоколы/);
-  assert.match(guide(false), /Адаптивная добыча.*науки хватит примерно через 4 ч. 30 мин./);
+  assert.match(guide(false), /Адаптивная добыча.*науки хватит примерно через 4 ч. 27 мин./);
   assert.match(guide(false, 'solar_lattice'), /Энергетическая решётка/);
   assert.doesNotMatch(guide(false, null, ['basic_theory', 'expedition_protocols']), /Построй центр экспедиций/);
 });

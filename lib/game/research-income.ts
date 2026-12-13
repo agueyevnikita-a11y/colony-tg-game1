@@ -28,6 +28,7 @@ type IncomeParams = {
 };
 
 export type ResearchIncomeSegment = {
+  durationMs: number;
   ore: number;
   energy: number;
   credits: number;
@@ -92,6 +93,7 @@ export function calculateResearchIncomeSegments(params: IncomeParams): ResearchI
       resourceMultipliers: { ore: effects.ore, energy: effects.energy },
     });
     segments.push({
+      durationMs: end - start,
       ...passive,
       science: sciencePerHour(activeBuildings.filter((building) => building.type === 'research_lab').map((building) => building.level), completed) * hours,
       warehouseLevels: activeBuildings.filter((building) => building.type === 'warehouse').map((building) => building.level),

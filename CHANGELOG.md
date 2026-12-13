@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.31-beta.1 — First morning
+- Show settled income and completed work on return after at least 30 minutes. Use the actual income horizon and issued whole batches. Keep uncollected parts separate. The receipt lives in the current client session and never triggers a claim.
+- Price Adaptive Mining at 159 science so an ordinary eight-hour break after Applied Xenology covers the research. Keep all other technology prices, income rates and offline limits unchanged.
+- Prefer the mining clue on an uncommitted HQ2 route. Keep selected research, supplies, legacy access and ongoing flights. Carry the suggested supplier into production and guide the three steps to the first flight.
+- Compare ore and parts contracts with current reserves. Exercise the overnight route in the standalone demo and concurrent reconciliation in PostgreSQL.
+
 ## 1.14.30-beta.1 — First evening
 - Add 350 ore and 15 science to the one-time HQ2 tutorial award. Existing claims stay settled. Prices, income rates, construction times, access and payments are unchanged.
 - Highlight the smallest affordable first ore shipment and show how another sale, building or upgrade affects the lab budget. Include the recommended alloy batch and paid jobs. Keep all purchases voluntary.

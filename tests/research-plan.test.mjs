@@ -25,7 +25,7 @@ test('industrial casting includes both branches with one shared foundation in pr
   assert.equal(result.completedCount, 0);
   assert.equal(result.next, byKey('basic_theory'));
   assert.equal(result.activeInPlan, false);
-  assert.deepEqual(result.remainingCost, { science: 860, ore: 0, energy: 0, parts: 360, credits: 7100 });
+  assert.deepEqual(result.remainingCost, { science: 859, ore: 0, energy: 0, parts: 360, credits: 7100 });
   assert.equal(result.remainingTimeSec, 9600);
   for (const item of result.steps) {
     for (const prerequisite of item.prereqs) assert.ok(keys(result).indexOf(prerequisite) < keys(result).indexOf(item.key));
@@ -37,7 +37,7 @@ test('completed steps stay visible but no longer contribute cost or duration', (
   assert.equal(result.completedCount, 2);
   assert.equal(result.total, 4);
   assert.equal(result.next.key, 'extraction_ai');
-  assert.deepEqual(result.remainingCost, { science: 580, ore: 0, energy: 0, parts: 240, credits: 4600 });
+  assert.deepEqual(result.remainingCost, { science: 579, ore: 0, energy: 0, parts: 240, credits: 4600 });
   assert.equal(result.remainingTimeSec, 6600);
 });
 
@@ -46,7 +46,7 @@ test('an active plan step remains next but its prepaid cost and running duration
   assert.equal(result.completedCount, 1);
   assert.equal(result.next.key, 'thermal_recovery');
   assert.equal(result.activeInPlan, true);
-  assert.deepEqual(result.remainingCost, { science: 580, ore: 0, energy: 0, parts: 240, credits: 4600 });
+  assert.deepEqual(result.remainingCost, { science: 579, ore: 0, energy: 0, parts: 240, credits: 4600 });
   assert.equal(result.remainingTimeSec, 6600);
 });
 
@@ -110,7 +110,7 @@ test('the first missing named prerequisite precedes busy and resource blockers',
 test('resource blockers compute exact deficits from numeric database strings', () => {
   const item = byKey('extraction_ai');
   const state = readyState({ completed: ['basic_theory'], resources: { science: '150', credits: '1100', parts: '20' } });
-  assert.deepEqual(researchBlocker(item, state), { kind: 'resources', shortages: { science: 10, parts: 20, credits: 100 } });
-  assert.deepEqual(researchBlocker(item, { ...state, resources: { science: '160', credits: 1200, parts: 40 } }), { kind: 'ready' });
-  assert.deepEqual(researchBlocker(item, { ...state, resources: { science: Infinity, credits: -1, parts: {} } }), { kind: 'resources', shortages: { science: 160, parts: 40, credits: 1200 } });
+  assert.deepEqual(researchBlocker(item, state), { kind: 'resources', shortages: { science: 9, parts: 20, credits: 100 } });
+  assert.deepEqual(researchBlocker(item, { ...state, resources: { science: '159', credits: 1200, parts: 40 } }), { kind: 'ready' });
+  assert.deepEqual(researchBlocker(item, { ...state, resources: { science: Infinity, credits: -1, parts: {} } }), { kind: 'resources', shortages: { science: 159, parts: 40, credits: 1200 } });
 });

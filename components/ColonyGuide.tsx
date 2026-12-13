@@ -42,7 +42,7 @@ type Props = {
     jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
     supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean;
     marketEnabled?: boolean;
-    labBatch?: LabOrder | null; offlineCapHours?: number;
+    labBatch?: LabOrder | null; storyBatch?: LabOrder | null; offlineCapHours?: number;
   };
 };
 
@@ -208,7 +208,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const { flight, plannedResearchKey, followFlight, followMine, completedKeys, completedSet } =
     signalPlan({ buildings, research, development, pinnedKey, now });
   const flightEnd = flight.kind === 'active' ? flight.endsAt : null;
-  const waitingForParts = completed && labStatus === 'missing' && !!development?.jobs?.length;
+  const waitingForParts = completed && !!development?.jobs?.length;
 
   useEffect(() => {
     if (!pending && !waitingForParts && !Number.isFinite(due) && !(completed && (flightEnd || currentResearch || labPending || hq?.status === 'upgrading' || otherBuildingPending))) return;
@@ -292,7 +292,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     nextWaiting.push({ title: 'Готовность технологии', endsAt: currentResearch.completes_at, kind: 'research' });
     if (labPending) nextWaiting.push({ title: labPending.status === 'upgrading' ? 'Центр улучшается' : 'Центр строится', endsAt: labPending.completes_at, kind: 'building' });
   } else if (followFlight && flight.kind === 'build') {
-    nextEyebrow = 'Первый вылет';
+    nextEyebrow = 'Подготовка к вылету · 3 из 3';
     nextTitle = expeditionCenter ? `Центр экспедиций ${expeditionCenter.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй центр экспедиций';
     nextWhy = 'Отсюда можно отправить аппарат за пределы города и проверить, слышен ли там сигнал.';
     nextHint = 'После строительства выбери маршрут. На запуск понадобится отдельный запас энергии.';
@@ -440,9 +440,23 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     const budget = nextCost && development ? goalBudget({ cost: nextCost, ...development, buildings }) : null;
     let primary = { action: nextAction, label: actionLabel };
     let preparation = '';
+    const mining = !currentResearch && nextAction === 'research:extraction_ai' && completedSet.has('basic_theory') && !completedSet.has('extraction_ai');
+    const preparingFlight = followFlight || plannedResearchKey === 'expedition_protocols';
+    const flightBase = preparingFlight && nextAction === 'upgrade_hq' && hqLevel === 2 && completedSet.has('basic_theory');
+    const protocols = preparingFlight && nextAction === 'research:expedition_protocols' && hqLevel >= 3;
+    if (flightBase) {
+      nextEyebrow = 'Подготовка к вылету · 1 из 3';
+      nextWhy = 'С базы третьего уровня можно изучить «Экспедиционные протоколы». Затем построй центр экспедиций и выбери маршрут.';
+    } else if (protocols && !waiting) {
+      nextEyebrow = 'Подготовка к вылету · 2 из 3';
+    } else if (mining && !waiting) {
+      nextEyebrow = 'Три импульса · Проверка в шахте';
+      nextWhy = 'Сравни показания буров на разных участках. Заодно шахты начнут добывать на 7% больше руды.';
+    }
     const batch = nextAction === 'build_lab' ? development?.labBatch : null;
+    const storyBatch = mining || flightBase || nextAction === 'build_expedition_center' ? development?.storyBatch : null;
     const labCost = BUILDINGS.research_lab.baseBuildCost;
-    if (budget && (nextAction === 'build_lab' || nextAction === 'build_expedition_center' || nextAction === 'expeditions')) {
+    if (budget && (nextAction === 'build_lab' || flightBase || nextAction === 'build_expedition_center' || nextAction === 'expeditions')) {
       const queued = partsArrival(budget.missing.parts ?? 0, buildings, development);
       if (budget.storageLimits.length) {
         const expand = budget.storageLimits.some(limit => limit.required > limit.capacity);
@@ -462,7 +476,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         }
       } else if (budget.missing.parts) {
         primary = { action: batch ? 'lab_batch' : 'production', label: 'К цехам' };
-        preparation = batch ? '' : budget.partsToProduce > 0
+        preparation = batch || storyBatch ? '' : budget.partsToProduce > 0
           ? 'В цехе можно рассчитать партию для стройки.' : 'Проверь, хватит ли места для готовой партии.';
       } else if (budget.missing.credits) {
         primary = creditSource(buildings);
@@ -479,8 +493,27 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       if (development.offlineCapHours && seconds > development.offlineCapHours * 3600) {
         preparation += ` За один перерыв засчитается до ${durationText(development.offlineCapHours * 3600)}`;
       }
-      if (budget.missing.parts && budget.partsToProduce > 0) preparation += ' Пока копится наука, подготовь детали в цехе.';
-      else if (budget.missing.credits) preparation += ' За это время можно выполнить контракт.';
+      if (!mining && !protocols && budget.missing.parts && budget.partsToProduce > 0) preparation += ' Пока копится наука, подготовь детали в цехе.';
+      else if (!mining && !protocols && budget.missing.credits) preparation += ' За это время можно выполнить контракт.';
+    }
+    if (budget && (mining || protocols)) {
+      const queued = partsArrival(budget.missing.parts ?? 0, buildings, development);
+      if (budget.storageLimits.length) {
+        const expand = budget.storageLimits.some(limit => limit.required > limit.capacity);
+        primary = expand ? { action: preparationAction(buildings, ['warehouse']), label: 'Проверить склад' }
+          : { action: 'sales', label: 'К моим продажам' };
+      } else if (budget.missing.parts && !queued) {
+        primary = { action: 'production', label: 'К цехам' };
+        if (!budget.partsToProduce) preparation += ' Проверь место для выдачи оплаченных деталей.';
+        else if (!storyBatch) preparation += ' Подготовь детали в литейном цехе.';
+      } else if (budget.missing.credits) {
+        primary = creditSource(buildings);
+        if (queued) preparation += ' Плавка уже оплачена.';
+        if (primary.action === 'contracts') preparation += ' Для исследования можно обменять руду на кредиты.';
+      } else if (queued) {
+        primary = { action: 'queue:' + queued.buildingId, label: 'К очереди' };
+        preparation += ' Плавка уже оплачена. Дождись выдачи деталей.';
+      }
     }
     return <section className="card colonyGuide colonyGuideComplete colonyNextStep" aria-labelledby={`${id}-title`}>
       {focusControl}
@@ -495,13 +528,20 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <strong>Стандартный сплав · {batch.cycles} {batch.cycles === 1 ? 'цикл' : batch.cycles <= 4 ? 'цикла' : 'циклов'} · {batch.parts} деталей</strong>
         <br />На плавку нужно {batch.ore} руды и {batch.energy} энергии. Вместе со стройкой отложи {batch.ore + (labCost.ore ?? 0)} руды.
       </p>}
-      {budget && !Object.keys(budget.missing).length && (nextAction === 'build_lab' || nextAction === 'research:basic_theory') &&
-        <p className="colonyGoalStorage goalFunded">{nextAction === 'build_lab' ? 'Все ресурсы для стройки на складе.' : 'Науки и кредитов хватает для запуска.'}</p>}
+      {storyBatch && budget?.partsToProduce && primary.action === 'production' ? <p className="labOrderEstimate">
+        <strong>Стандартный сплав · {storyBatch.cycles} {storyBatch.cycles === 1 ? 'цикл' : storyBatch.cycles <= 4 ? 'цикла' : 'циклов'}</strong>
+        <br />На плавку нужно {storyBatch.ore} руды и {storyBatch.energy} энергии.
+        {mining ? (budget.missing.science ? ' Цех может работать, пока копится наука.' : '') : <> Вместе со стройкой отложи {storyBatch.ore + (budget.cost.ore ?? 0)} руды.</>}
+      </p> : null}
+      {budget && !Object.keys(budget.missing).length && (nextAction === 'build_lab' || nextAction === 'research:basic_theory' || mining || protocols) &&
+        <p className="colonyGoalStorage goalFunded">{nextAction === 'build_lab' ? 'Все ресурсы для стройки на складе.' : mining ? 'Науки, деталей и кредитов хватает для запуска.' : 'Науки и кредитов хватает для запуска.'}</p>}
       {budget && <GoalNeeds budget={budget} onAction={onAction} buildings={buildings} labBatch={batch}
         storageResearch={catalog.find(item => item.key === 'compact_storage' && !completedSet.has(item.key))} />}
       <details key={nextAction} className="gameDetails"><summary>План действий</summary>
         <p>{nextWhy}</p>
         <p>{nextHint}</p>
+        {primary.action !== nextAction && (mining || flightBase || protocols) &&
+          <button type="button" className="miniButton" disabled={locked} onClick={() => onAction(nextAction)}>{flightBase ? 'К улучшению базы' : 'К технологии'}</button>}
         {nextWaiting.slice(1).map((item, index) => <p className="colonyNextStepExtraTimer" key={`${item.kind}-${index}`}><GameIcon name="clock" size={14} />{item.title}: {remainingTime(item.endsAt, now)}</p>)}
       </details>
       {journal}

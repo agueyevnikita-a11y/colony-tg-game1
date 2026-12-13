@@ -52,7 +52,8 @@ import type { FoundryLink, FoundryMode, FoundryRecipeKey } from '@/lib/game/foun
 import { constructionQueue, creditSource } from '@/lib/game/construction';
 import { goalBudget } from '@/lib/game/goal-budget';
 import { signalPlan } from '@/lib/game/signal-plan';
-import { labPlan } from '@/lib/game/lab-budget';
+import { ShiftReport, useShiftReport } from '@/components/ShiftReport';
+import { alloyPlan, labPlan } from '@/lib/game/lab-budget';
 import { LabSpendingNotice } from '@/components/LabSpendingNotice';
 import { buildTimeSec } from '@/lib/game/economy';
 import { PRODUCTS } from '@/lib/game/config';
@@ -215,6 +216,7 @@ export default function Home() {
   const awaitingProducts = premiumAwaiting
     ? [...awaitingCosmetics, 'premium_30d'] : awaitingCosmetics;
   const planOwner = purchaseUser ? String(purchaseUser) : '';
+  const shift = useShiftReport(game?.limited ? '' : planOwner, game?.returnReport);
   const activeSite = mapSite?.owner === planOwner ? mapSite : null;
   const artifactExpeditionFocus = artifactExpedition?.owner === planOwner ? artifactExpedition : null;
   const artifactCollectionFocus = artifactCollection?.owner === planOwner ? artifactCollection : null;
@@ -481,10 +483,11 @@ export default function Home() {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = 'map';
-    } else if (action === 'lab_batch' && labBatch) {
-      setSelectedBuildingId(labBatch.buildingId);
+    } else if ((action === 'lab_batch' && labBatch) || (action === 'production' && storyBatch)) {
+      const batch = action === 'lab_batch' ? labBatch! : storyBatch!;
+      setSelectedBuildingId(batch.buildingId);
       setRequestedProductionRecipe('standard_alloy');
-      setRequestedProductionLink({ buildingId: labBatch.buildingId, link: labBatch.link, request: ++linkRequestId.current });
+      setRequestedProductionLink({ buildingId: batch.buildingId, link: batch.link, request: ++linkRequestId.current });
       showSection('city', 'production'); guideNavigationPending.current = 'production';
     } else if (action === 'production' || action === 'first_smelt' || action === 'lab_batch') {
       setRequestedProductionLink(null);
@@ -1058,9 +1061,16 @@ export default function Home() {
     expeditionsEnabled: game.flags?.expeditions, expeditions: game.expeditions, expeditionsUnlocked: game.unlocks?.expeditions?.unlocked,
     flightsStarted: game.stats?.expeditions_started, flightsCompleted: game.stats?.expeditions_completed,
   };
-  const storyGoal = game.tutorial?.completed && activeGuideFocus === 'research'
-    ? signalPlan({ buildings: game.buildings ?? [], research: game.research, development: flightProgress, pinnedKey: plannedResearchKey, now: Date.now() }).workshopGoal
+  const story = game.tutorial?.completed && activeGuideFocus === 'research'
+    ? signalPlan({ buildings: game.buildings ?? [], research: game.research, development: flightProgress, pinnedKey: plannedResearchKey, now: Date.now() })
     : undefined;
+  const storyGoal = story?.workshopGoal;
+  const workshop = {
+    jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
+    partsCapacity: Number(game.caps?.parts) - Number(game.escrow?.parts ?? 0),
+  };
+  const storyBatch = storyGoal?.cost.parts
+    ? alloyPlan({ ...workshop, buildings: game.buildings ?? [], resources: s }, storyGoal.cost.parts)?.order : null;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
   const hasFoundry = (game.buildings ?? []).some((building: any) => building.type === 'foundry');
   const editingMap = Boolean(placementType || decorPlacementType || moveBuildingId || moveDecorId);
@@ -1118,10 +1128,16 @@ export default function Home() {
         items={SUBSECTIONS[tab].filter(item => item.key !== 'admin' || game.admin).map(item => ({ ...item, locked: tab === 'build' && item.key === 'expeditions' && expeditionsLocked, badge: tab === 'city' && item.key === 'events' && game.colonyEvents?.active ? 1 : tab === 'social' && item.key === 'inbox' ? Number(game.inbox?.unread ?? 0) : tab === 'social' && item.key === 'friends' ? Number(game.referralProgram?.pendingCount ?? 0) : tab === 'missions' ? readyMissionCounts[item.key as keyof typeof readyMissionCounts] : undefined }))}
         value={subsections[tab]} onChange={openSubsection} />
 
+      {shift.report && !editingMap && <ShiftReport report={shift.report} onDismiss={shift.dismiss}
+        onView={tab === 'city' && subsections.city === 'map' ? undefined : () => {
+          openSection('city'); showSectionFromGuide('city', 'map');
+        }}
+        onProduction={() => navigateGuide('production')} />}
+
       {tab === 'city' && subsections.city === 'map' && !editingMap && <ColonyGuide key={planOwner} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
         focus={activeGuideFocus} onFocusChange={chooseGuideFocus} onPlanChange={chooseResearchTarget} colonyName={game.profile?.colony_name}
         development={{ resources: s, oreRate: productionResourceRates?.ore, scienceRate: game.scienceRate,
-              ...flightProgress, marketEnabled: game.flags?.market, labBatch, offlineCapHours: game.offlineCapHours,
+              ...flightProgress, marketEnabled: game.flags?.market, labBatch, storyBatch, offlineCapHours: game.offlineCapHours,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
               supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
@@ -1373,7 +1389,7 @@ export default function Home() {
           onOpenCollection={() => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>
         <div hidden={supplyView !== 'contracts'}><ContractsPanel key={planOwner}
-          contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} onMap={() => openSubsection('map')}
+          contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} storyGoal={story?.contractGoal} workshop={workshop} onMap={() => openSubsection('map')}
           buildings={game.buildings ?? []} resources={s} busy={busy}
           onComplete={async (contractId) => {
             try { return await api('/api/game/contracts/complete', { contractId }); }

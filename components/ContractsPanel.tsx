@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { ResourceShortage } from '@/components/ResourceShortage';
 import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
-import { labReserve, type LabPlan } from '@/lib/game/lab-budget';
+import { alloyPlan, labReserve, type LabPlan } from '@/lib/game/lab-budget';
+import type { SignalGoal } from '@/lib/game/signal-plan';
 import type { TutorialStep } from '@/lib/game/tutorial';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { contractCompletionReceipt } from '@/lib/game/contract-receipt';
@@ -17,6 +18,8 @@ type Props = {
   buildings: any[];
   resources: Record<string, unknown>;
   labBudget?: LabPlan | null;
+  storyGoal?: SignalGoal;
+  workshop?: Omit<Parameters<typeof alloyPlan>[0], 'resources' | 'buildings'>;
   tutorial?: { completed?: boolean; current?: (Pick<TutorialStep, 'key' | 'reward'> & { conditionMet: boolean }) | null };
   onMap?: () => void;
   busy: boolean;
@@ -104,7 +107,26 @@ export function ContractsPanel(props: Props) {
   const firstNeeded = step?.key === 'first_contract' && !step.conditionMet;
   const claimable = step?.conditionMet && (step.key === 'first_contract' || step.key === 'hq2');
   const reward = claimable ? step.reward : undefined;
-  const goal = starterGoal(props);
+  const story = !step && props.tutorial?.completed !== false ? props.storyGoal : undefined;
+  const goal = story ? { name: `цели «${story.name}»`, cost: story.cost } : starterGoal(props);
+  const creditGap = Math.max(0, Math.ceil(number(story?.cost.credits) - number(props.resources.credits)));
+  const delivery = creditGap > 0 ? contracts
+    .filter(row => row.ready && Number.isFinite(row.deadline) && row.contract.resource === 'ore' && row.credits >= creditGap)
+    .sort((a, b) => a.amount - b.amount || b.credits - a.credits)[0] : undefined;
+  // Only compare two current, executable routes. Do not promise space, a supplier or
+  // a contract past its deadline when an existing production queue is involved.
+  const reserveParts = story?.kind === 'research' ? story.cost.parts ?? 0 : 0;
+  const alternative = delivery && reserveParts > 0 && props.workshop?.jobs?.length === 0
+    ? contracts.find(row => row.contract.resource === 'parts' && row.valid && !row.expired && row.credits >= creditGap
+      && row.stock >= reserveParts && Number.isFinite(row.deadline)) : null;
+  const batch = alternative && props.workshop ? alloyPlan({
+    ...props.workshop, buildings: props.buildings, resources: props.resources,
+  }, alternative.amount + reserveParts)?.order : null;
+  const supplier = batch && props.buildings.find(building => building.id === batch.buildingId);
+  const materialGaps = (['ore', 'parts', 'energy'] as const).flatMap(resource => {
+    const gap = Math.ceil(number(story?.cost[resource]) - number(props.resources[resource]));
+    return gap > 0 ? [{ resource, gap }] : [];
+  });
   const leastOre = firstNeeded ? Math.min(...contracts
     .filter(row => row.ready && row.contract.resource === 'ore')
     .map(row => row.amount)) : null;
@@ -167,6 +189,22 @@ export function ContractsPanel(props: Props) {
         resource !== 'cosmeticId' && number(value) > 0 && <GameAmount key={resource} resource={resource}>+{quantity(number(value))}</GameAmount>)}</div>
       {props.onMap && <button type="button" className="miniButton" disabled={locked} onClick={props.onMap}>К награде на карте</button>}
     </div>}
+    {enabled && story && (creditGap > 0 || (feedback && !feedback.error)) && <div className="contractGuide contractStoryGoal">
+      <strong>Цель «{story.name}»</strong>
+      <span>{creditGap > 0 ? <>Нужно ещё <GameAmount resource="credits">{quantity(creditGap)}</GameAmount></> : 'Кредитов хватает.'}</span>
+      {materialGaps.length > 0 && <div className="contractGuideAmounts">
+        На складе пока не хватает {materialGaps.map(({ resource, gap }) =>
+          <GameAmount key={resource} resource={resource}>{quantity(gap)}</GameAmount>)}
+      </div>}
+      {delivery && alternative && batch && batch.ore < delivery.amount && batch.energy <= number(props.resources.energy)
+        && alternative.deadline > now + batch.seconds * 1000 && <details className="contractAlternative">
+          <summary>Как сберечь {quantity(delivery.amount - batch.ore)} руды</summary>
+          <p>Поставка деталей тоже покроет нехватку кредитов. Сдай {alternative.amount} деталей, оставь {reserveParts} для исследования.</p>
+          <p>В цехе {supplier && <>{Number(supplier.x) + 1}:{Number(supplier.y) + 1} </>}выбери «Стандартный сплав», режим «Обычный»{batch.link === 'ore' ? ' и связь с шахтой' : batch.link === 'energy' ? ' и связь с электростанцией' : ' без связи'}.
+          {' '}На {batch.cycles} {batch.cycles === 1 ? 'цикл' : batch.cycles < 5 ? 'цикла' : 'циклов'} уйдёт {batch.ore} руды и {batch.energy} энергии. Плавка займёт {durationText(batch.seconds)}</p>
+        </details>}
+      {!creditGap && props.onMap && <button type="button" className="miniButton" disabled={locked} onClick={props.onMap}>К цели на карте</button>}
+    </div>}
     {!enabled ? activeHub ? <div className="rewardEmptyState">
       <p>Торговый узел работает. Заказы пока недоступны.</p>
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить заказы</button>
@@ -209,6 +247,9 @@ export function ContractsPanel(props: Props) {
               <div className="contractAvailability isReady" id={`${rowId}-balance`}>
                 <GameIcon name="check" size={14} />Останется на складе <GameAmount resource={contract.resource}>{quantity(Math.floor(stock - amount))}</GameAmount>
                 {contract.resource === 'ore' && amount === leastOre && <strong className="contractLeastOre">Самая маленькая партия руды среди доступных</strong>}
+                {contractId === delivery?.contractId && <strong className="contractCreditPick">
+                  Для нужной суммы это самая маленькая доступная поставка руды.
+                </strong>}
                 {saleWarning(goal, contract.resource, stock, amount, reward)}
               </div>
               <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance`} disabled={locked} onClick={() => void complete(contract)}>

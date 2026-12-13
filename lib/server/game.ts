@@ -13,6 +13,7 @@ import { completedResearchKeys, getResearchState, reconcileResearch } from '@/li
 import { getExpeditionState, reconcileExpeditions } from '@/lib/server/expeditions';
 import { offlineCapHours, productionMultipliers, researchByKey, sciencePerHour } from '@/lib/game/research';
 import { calculateResearchIncomeSegments } from '@/lib/game/research-income';
+import { buildReturnReport } from '@/lib/game/return-report';
 import { getTutorialStateFromRows } from '@/lib/server/tutorial';
 import { getNotificationPreferences } from '@/lib/server/notifications';
 import { ensureDailyLogin, getDailyLoginState } from '@/lib/server/daily-login';
@@ -424,6 +425,12 @@ export async function reconcilePlayer(userId: string) {
     `;
     return {
       state: freshState,
+      returnReport: buildReturnReport({
+        from: state.last_tick_at, to: state.reconciled_at,
+        before: state, after: { ore, energy, parts, credits, science },
+        buildings: incomeBuildings, research: incomeResearch, segments: incomeSegments,
+        blockedParts: finishedJobs.reduce((sum, job) => sum + Number(job.parts_reward), 0) - partsFromJobs,
+      }),
       gridSize: cityGridSize(hqLevel),
       buildings: enrichedBuildings,
       decor,

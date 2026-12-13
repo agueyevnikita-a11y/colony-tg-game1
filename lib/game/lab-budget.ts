@@ -27,13 +27,18 @@ function stock(value: unknown) {
   return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : NaN;
 }
 
-/** Find a single ordinary alloy order for the missing parts. Never charge for queued work twice. */
-export function labPlan({ buildings, resources, jobs, partsMultiplier = 1, partsCapacity }: LabInput): LabPlan | null {
+export function labPlan(input: LabInput): LabPlan | null {
+  if (input.buildings.some(b => b.type === 'research_lab')) return null;
+  return alloyPlan(input, BUILDINGS.research_lab.baseBuildCost.parts ?? 0);
+}
+
+/** Find a single ordinary alloy order for a city goal. Never charge for queued work twice. */
+export function alloyPlan({ buildings, resources, jobs, partsMultiplier = 1, partsCapacity }: LabInput,
+  required: number): LabPlan | null {
   const parts = stock(resources.parts);
-  const required = BUILDINGS.research_lab.baseBuildCost.parts ?? 0;
-  if (!Number.isFinite(parts) || !Array.isArray(jobs) || !(partsCapacity && Number.isSafeInteger(partsCapacity) && partsCapacity >= required)
-      || !Number.isFinite(partsMultiplier) || partsMultiplier <= 0
-      || buildings.some(b => b.type === 'research_lab')) return null;
+  if (!Number.isSafeInteger(required) || required <= 0 || !Number.isFinite(parts) || !Array.isArray(jobs)
+      || !(partsCapacity && Number.isSafeInteger(partsCapacity) && partsCapacity >= required)
+      || !Number.isFinite(partsMultiplier) || partsMultiplier <= 0) return null;
   const foundries = buildings.filter(b => b.type === 'foundry');
   const ids = new Set(foundries.map(b => b.id));
   const paid = jobs.filter(job => ids.has(job.building_id));

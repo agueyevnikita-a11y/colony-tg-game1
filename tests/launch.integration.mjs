@@ -815,7 +815,9 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     assert.deepEqual(branches.map((result) => result.status).sort(), [200, 400], JSON.stringify(branches));
     rows = await researchRows(userId);
     assert.equal(rows.filter((row) => row.status === 'researching').length, 1, 'Different branches must share one research slot');
-    assert.deepEqual(await researchBalances(userId), { ore: 2000, energy: 1200, parts: 760, credits: 8500, science: 820 });
+    const miningWon = branches[0].status === 200;
+    assert.equal(rows.find(row => row.status === 'researching').research_key, miningWon ? 'extraction_ai' : 'solar_lattice');
+    assert.deepEqual(await researchBalances(userId), { ore: 2000, energy: 1200, parts: 760, credits: 8500, science: miningWon ? 821 : 820 });
   });
 
   await t.test('new production buildings require their completed technology while ordinary mines remain available', async () => {
@@ -874,6 +876,43 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     assert.deepEqual(await researchBalances(userId), before);
   });
 
+  await t.test('concurrent returns report only one settled night, excluding overflow and uncollected jobs', async () => {
+    const { userId } = await researchFixture({ hqLevel: 2, labLevel: 1, completed: ['basic_theory'], science: 1, parts: 765 });
+    const [foundry] = await sql`
+      INSERT INTO buildings (user_id,type,level,x,y,status,created_at)
+      VALUES (${userId},'foundry',1,1,0,'active',now()-interval '2 days') RETURNING id
+    `;
+    await sql`
+      INSERT INTO buildings (user_id,type,level,x,y,status,created_at)
+      VALUES (${userId},'mine',1,0,0,'active',now()-interval '2 days')
+    `;
+    await sql`
+      INSERT INTO foundry_jobs (user_id,building_id,ore_spent,energy_spent,parts_reward,started_at,completes_at)
+      VALUES (${userId},${foundry.id},85,40,35,now()-interval '10 hours',now()-interval '9 hours'),
+             (${userId},${foundry.id},85,40,35,now()-interval '9 hours',now()-interval '1 hour')
+    `;
+    await sql`UPDATE game_states SET ore=1900,last_tick_at=now()-interval '10 hours' WHERE user_id=${userId}`;
+    const load = () => request('/api/session', { method: 'POST', auth: initData(playerId) });
+    const sessions = await Promise.all([load(), load()]);
+    for (const session of sessions) {
+      assert.equal(session.status, 200, JSON.stringify(session.data));
+      assert.equal(Number(session.data.state.parts), 800);
+      assert.equal(Number(session.data.state.ore), 2000);
+    }
+    const reports = sessions.map(session => session.data.returnReport).filter(Boolean);
+    assert.equal(reports.length, 1);
+    const [report] = reports;
+    assert.ok(report.seconds >= 10 * 3600);
+    assert.equal(report.incomeSeconds, 8 * 3600);
+    assert.deepEqual(report.gains, { ore: 100, energy: 0, credits: 0, science: 158, parts: 35 });
+    assert.equal(report.blockedParts, 35);
+    const refresh = await load();
+    assert.equal(refresh.status, 200);
+    assert.equal(refresh.data.returnReport, null);
+    assert.equal(Number(refresh.data.state.parts), 800);
+    assert.equal((await foundryJobs(userId)).filter(row => row.claimed_at).length, 1);
+  });
+
   await t.test('research completed halfway through an offline hour only boosts the second half', async () => {
     const { userId } = await researchFixture({ hqLevel: 2, labLevel: 1, completed: ['basic_theory'] });
     const anchor = Date.now();
@@ -891,6 +930,8 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     const session = await request('/api/session', { method: 'POST', auth: initData(playerId) });
     assert.equal(session.status, 200, JSON.stringify(session.data));
     assert.ok(session.data.research.completed.includes('extraction_ai'));
+    assert.deepEqual(session.data.returnReport.completedResearch, ['extraction_ai']);
+    assert.equal(session.data.returnReport.gains.ore, Number(session.data.state.ore));
     assert.equal(Number(session.data.stats.research_completed), 1);
     const income = Number(session.data.state.ore) + Number(session.data.state.passive_carry.ore ?? 0);
     const elapsedAfterCompletion = (new Date(session.data.state.last_tick_at).getTime() - (anchor - 1_800_000)) / 3_600_000;
@@ -931,6 +972,8 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     assert.equal(session.status, 200, JSON.stringify(session.data));
     assert.equal(session.data.research.labStatus, 'active');
     assert.equal(session.data.scienceRate, 18);
+    assert.deepEqual(session.data.returnReport.completedBuildings, ['research_lab']);
+    assert.equal(session.data.returnReport.gains.science, Number(session.data.state.science));
     const afterCompletion = (new Date(session.data.state.last_tick_at).getTime() - (anchor - 1_800_000)) / 3_600_000;
     const actual = Number(session.data.state.science) + Number(session.data.state.passive_carry.science ?? 0);
     assert.ok(Math.abs(actual - 18 * afterCompletion) < 0.1, `Expected science only after lab completion, received ${actual}`);

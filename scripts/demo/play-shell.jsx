@@ -20,6 +20,8 @@ class Guard extends React.Component {
 }
 
 function timeReport(before, after, seconds) {
+  if (seconds === 8 * 3600) return after.returnReport
+    ? 'Прошло 8 часов. Отчёт о смене на карте города.' : 'Прошло 8 часов.';
   const events = [seconds === 3600 ? 'Прошёл 1 час' : 'Прошло 5 минут'];
   const research = before.research.active;
   if (research && after.research.completed.includes(research.research_key)) {
@@ -90,7 +92,10 @@ function Demo() {
         </> : <>
           <span><strong>{game.tutorial.completed ? 'Обучение пройдено' : 'Демо обучения'}</strong>Без сохранения</span>
           <button type="button" className="playBoost" title="Пропустить пять минут игрового времени" onClick={() => quickAdvance(300)}>+5 мин</button>
-          {game.tutorial.completed && <button type="button" className="playBoost" title="Пропустить час игрового времени" onClick={() => quickAdvance(3600)}>+1 ч</button>}
+          {game.tutorial.completed && <>
+            <button type="button" className="playBoost" title="Пропустить час игрового времени" onClick={() => quickAdvance(3600)}>+1 ч</button>
+            <button type="button" className="playBoost playMorning" title="Пропустить восемь часов и посмотреть отчёт на карте" onClick={() => quickAdvance(8 * 3600)}>+8 ч</button>
+          </>}
           <button type="button" className="playReset" onClick={() => setConfirm(true)}>Начать заново</button>
         </>}
       </div>

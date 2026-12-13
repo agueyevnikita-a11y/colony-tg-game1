@@ -4,6 +4,7 @@ import { constructionQueue } from '@/lib/game/construction';
 import { cityScore } from '@/lib/game/city-score';
 import { RESEARCH_TREE, researchByKey, sciencePerHour, productionMultipliers, offlineCapHours } from '@/lib/game/research';
 import { calculateResearchIncomeSegments } from '@/lib/game/research-income';
+import { buildReturnReport, RETURN_REPORT_MIN_SECONDS } from '@/lib/game/return-report';
 import { colonyUnlocks } from '@/lib/game/unlocks';
 import { TUTORIAL_STEPS, tutorialConditionMet } from '@/lib/game/tutorial';
 import { quoteFoundry, availableFoundryLinks, availableFoundryRecipes, foundryQueueCapacity, collectableFoundryJobs } from '@/lib/game/foundry';
@@ -56,7 +57,7 @@ export function createTutorialDemo(time = Date.now()) {
   const id = (prefix, items) => items.some(x => x.id === prefix) ? prefix + '-' + (++serial) : prefix;
   const startingBuildings = [['hq', 2, 2], ['mine', 0, 2], ['solar', 4, 2], ['warehouse', 2, 4]];
   let game = {
-    userId: 'qa', telegramUser: { id: 11001 },
+    userId: 'qa', telegramUser: { id: 11001 }, returnReport: null,
     state: {
       user_id: 'qa', ore: 1100, energy: 300, parts: 0, credits: 700, crystals: 20,
       science: 0, hq_level: 1, premium: false, tutorial_step: 0,
@@ -207,15 +208,33 @@ export function createTutorialDemo(time = Date.now()) {
         state[key] = amount;
       }
     }
-    if (!changed && !due()) return;
-    game = structuredClone(game);
+    if (!changed && !due() && seconds < RETURN_REPORT_MIN_SECONDS) {
+      if (seconds > 0) clearReport();
+      return;
+    }
+    const before = game;
+    game = structuredClone(before);
     game.state = state;
     settle();
+    const blockedParts = game.activeJobs.reduce((total, job) =>
+      total + (Date.parse(job.completes_at) <= now ? job.parts_reward : 0), 0);
+    game.returnReport = buildReturnReport({
+      from, to: now, before: before.state, after: game.state, buildings: before.buildings,
+      research: active ? [active] : [], segments, blockedParts,
+    });
     publish();
+  }
+
+  // A report belongs to one settlement. Reading the same snapshot never repeats it as income.
+  function clearReport() {
+    if (!game.returnReport) return;
+    game = { ...game, returnReport: null };
+    for (const fn of [...subscribers]) fn();
   }
 
   function refresh() {
     advance(0);
+    clearReport();
     return game;
   }
 
@@ -370,9 +389,13 @@ export function createTutorialDemo(time = Date.now()) {
 
   async function api(url, body) {
     const requestId = url === '/api/game/foundry/start' && body?.requestId;
-    if (requestId && receipts.has(requestId)) return { ...game, ok: true, result: { ...receipts.get(requestId), alreadyStarted: true } };
+    if (requestId && receipts.has(requestId)) {
+      clearReport();
+      return { ...game, ok: true, result: { ...receipts.get(requestId), alreadyStarted: true } };
+    }
     const previous = game;
     game = structuredClone(previous);
+    game.returnReport = null;
     let result;
     try {
       result = perform(url, body);

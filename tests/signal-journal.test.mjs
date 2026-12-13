@@ -50,8 +50,38 @@ test('shift log reveals entries at confirmed milestones, keeps the map action ou
   assert.doesNotMatch(city({ completed: [] }), /Карта жил|Проверить шахту/);
 });
 
+test('HQ2 suggests the mine first while both investigations remain selectable', () => {
+  const morning = { completed: theory, hq: 2, center: null };
+  const entry = city(morning);
+  assert.match(main(entry), /Адаптивная добыча/);
+  assert.match(entry, /Проверить шахту.*Проверить за городом/);
+  assert.doesNotMatch(entry, /Старший смены|четвёртый удар/);
+  assert.match(main(city({ ...morning, plannedResearchKey: 'basic_theory' })), /Адаптивная добыча/);
+  assert.match(main(city({ ...morning, plannedResearchKey: 'expedition_protocols' })), /Улучши базу до уровня 3/);
+  assert.match(main(city({ ...morning, plannedResearchKey: 'solar_lattice' })), /Энергетическая решётка/);
+  assert.match(main(city({ ...morning, focus: 'supplies' })), /Лунный грузовой маршрут/);
+  const completed = city({ ...morning, completed: [...theory, 'extraction_ai'], plannedResearchKey: 'extraction_ai' });
+  assert.match(main(completed), /Улучши базу до уровня 3/);
+  assert.match(completed, /четвёртый удар.*Старший смены.*самописец за городской чертой/);
+  assert.doesNotMatch(completed, /Расшифровка|Отчёт экспедиции/);
+});
+
+test('the morning suggestion never interrupts an upgrade, active research, legacy access or an existing flight', () => {
+  const morning = { completed: theory, hq: 2, center: null };
+  const upgrading = state(morning);
+  Object.assign(upgrading.buildings.find(b => b.type === 'hq'), { status: 'upgrading', completes_at: later });
+  assert.match(main(render(ColonyGuide, upgrading)), /Улучши базу до уровня 3/);
+  const researching = state({ ...morning, research: { active: { research_key: 'solar_lattice', completes_at: later } } });
+  assert.match(main(render(ColonyGuide, researching)), /Сейчас исследуется.*Энергетическая решётка/);
+  assert.equal(signalPlan({ ...researching, now: Date.now() }).workshopGoal, undefined);
+  assert.match(main(city({ ...morning, development: { expeditionsUnlocked: true } })), /Улучши базу до уровня 3/);
+  assert.match(main(city({ ...morning, runs: [active] })), /Аппарат в пути/);
+  assert.match(main(city({ ...morning, runs: [{ status: 'ready' }] })), /Проверить добычу/);
+  assert.doesNotMatch(city({ ...morning, completed: [...theory, 'extraction_ai'], runs: [active] }), /Старший смены/);
+});
+
 test('the first flight outranks automatic logistics, without taking over chosen research or supplies', () => {
-  assert.match(main(city({ completed: theory, hq: 2, center: null })), /Улучши базу до уровня 3/);
+  assert.match(main(city({ completed: [...theory, 'extraction_ai'], hq: 2, center: null })), /Улучши базу до уровня 3/);
   assert.match(main(city({ completed: theory, center: null })), /Экспедиционные протоколы/);
   assert.match(main(city({ plannedResearchKey: 'expedition_protocols', center: null })), /Построй центр экспедиций/);
   assert.match(main(city({ center: 'building' })), /Центр экспедиций строится/);
@@ -94,7 +124,7 @@ test('both investigation orders lead to one personalized ending, including histo
   assert.doesNotMatch(mineOnly, /Расшифровка/);
   const both = city({ completed: mined, development: { expeditions: { recent: [{ status: 'claimed' }] } }, colonyName: 'Альфа <2>' });
   assert.match(both, /Расшифровка.*«Альфа &lt;2&gt;»/);
-  assert.doesNotMatch(both, /Первый вылет|Проверить шахту|К экспедициям/);
+  assert.doesNotMatch(both, /Первый вылет|Проверить шахту|К экспедициям|Старший смены/);
   assert.match(main(both), /Построй логистический центр/);
 });
 
@@ -105,7 +135,7 @@ test('the offline log can finish the mining lead without advertising unsupported
   assert.doesNotMatch(entry, /Экспедиционные протоколы|К экспедициям|Проверить за городом/);
   const report = city({ completed: [...theory, 'extraction_ai'], development: offline });
   assert.match(report, /четвёртый удар/);
-  assert.doesNotMatch(report, /Отчёт экспедиции|Расшифровка|К экспедициям/);
+  assert.doesNotMatch(report, /Отчёт экспедиции|Расшифровка|К экспедициям|Старший смены/);
 });
 
 test('workshop quotes the map goal, counts paid parts and leaves manual supply focus alone', () => {
@@ -118,7 +148,10 @@ test('workshop quotes the map goal, counts paid parts and leaves manual supply f
       goalFocus, storyGoal: workshopGoal, onStoryGoal() {}, supplyGoal: { name: project.name, requiredParts: 70 },
     }));
   };
-  assert.match(production({ completed: theory, hq: 2, center: null }), /База уровня 3.*1000 руды.*Для стройки 180.*Не хватает 145/);
+  const morning = { completed: theory, hq: 2, center: null };
+  assert.match(production(morning), /Адаптивная добыча.*Для исследования 40.*Не хватает 5/);
+  assert.match(production({ ...morning, plannedResearchKey: 'expedition_protocols' }), /База уровня 3.*1000 руды.*Для стройки 180.*Не хватает 145/);
+  assert.match(production({ ...morning, completed: [...theory, 'extraction_ai'] }), /База уровня 3.*1000 руды.*Для стройки 180.*Не хватает 145/);
   assert.match(production({ center: null }), /Центр экспедиций.*800 руды.*Для стройки 180.*Не хватает 145/);
   assert.match(production({ plannedResearchKey: 'extraction_ai' }), /Адаптивная добыча.*Для исследования 40.*Не хватает 5/);
   assert.match(production({ center: null }, 'supplies'), /Лунный грузовой маршрут.*Для поставки 70/);
