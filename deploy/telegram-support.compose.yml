@@ -1,0 +1,12 @@
+# Optional Telegram support mounts for a separately reviewed infrastructure release.
+# The standard updater does not load this file. Keep email available until the
+# operator provisions both paths, integrates the mounts into the reviewed base
+# configuration and verifies private delivery before publishing the chat link.
+services:
+  app:
+    environment:
+      COLONY_SUPPORT_DIR: /app/support-config
+      COLONY_SUPPORT_DATA: /app/support-data
+    volumes:
+      - /opt/colony/shared/telegram-support/config:/app/support-config:ro
+      - /opt/colony/shared/telegram-support/data:/app/support-data
