@@ -1509,6 +1509,76 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     SELECT ore,energy,parts,credits,science,crystals FROM game_states WHERE user_id=${userId}
   `)[0]).map(([key,value]) => [key,Number(value)]));
 
+  await t.test('a first survey from protocols to a returned event unlocks the journal only after the cargo is accepted', async flightTest => {
+    const { firstFlight } = await import('../lib/game/first-flight.ts');
+    // The shared test player already has legacy access. Use a fresh colony and an exact launch budget.
+    const telegramId = playerId + 201;
+    const [{ id: userId }] = await sql`INSERT INTO users(telegram_id,first_name) VALUES(${telegramId},'First survey') RETURNING id`;
+    flightTest.after(async () => {
+      await sql`DELETE FROM api_rate_limits WHERE bucket_key=${`global:${userId}`}`;
+      await sql`DELETE FROM users WHERE id=${userId}`;
+    });
+    const post = async (path, body = {}) => {
+      const response = await request(path, { method: 'POST', auth: initData(telegramId), body });
+      assert.equal(response.status, 200, JSON.stringify(response.data));
+      return response.data;
+    };
+    const stage = game => firstFlight({
+      expeditions: game.expeditions, started: game.stats.expeditions_started, completed: game.stats.expeditions_completed,
+      launches: game.flags.expeditions, unlocked: game.unlocks.expeditions.unlocked,
+      centerStatus: game.buildings.find(b => b.type === 'expedition_center')?.status,
+      hqLevel: Number(game.state.hq_level), now: Date.now(),
+    }).kind;
+    const initial = await post('/api/session');
+    const protocols = initial.research.catalog.find(item => item.key === 'expedition_protocols');
+    const center = initial.catalog.find(item => item.type === 'expedition_center').baseBuildCost;
+    const survey = initial.expeditions.catalog.find(item => item.key === 'local_survey');
+    await sql`UPDATE buildings SET level=3 WHERE user_id=${userId} AND type='hq'`;
+    await sql`INSERT INTO buildings(user_id,type,level,x,y,status) VALUES(${userId},'research_lab',1,1,1,'active')`;
+    for (const key of ['basic_theory', 'extraction_ai']) {
+      await sql`INSERT INTO user_research(user_id,research_key,status,started_at,completes_at,completed_at)
+        VALUES(${userId},${key},'completed',now()-interval '2 hours',now()-interval '1 hour',now()-interval '1 hour')`;
+    }
+    await sql`UPDATE game_states SET hq_level=3,tutorial_step=${initial.tutorial.total},tutorial_completed_at=now(),
+      ore=${center.ore},parts=${center.parts},credits=${protocols.cost.credits + center.credits},science=${protocols.science},
+      energy=${survey.cost.energy},crystals=0,passive_carry='{}'::jsonb,last_tick_at=now()+interval '1 day' WHERE user_id=${userId}`;
+
+    const studying = await post('/api/game/research/start', { researchKey: protocols.key });
+    assert.equal(stage(studying), 'research');
+    await sql`UPDATE user_research SET completes_at=now()-interval '1 second' WHERE user_id=${userId} AND research_key=${protocols.key}`;
+    const building = await post('/api/game/build', { type: 'expedition_center', x: 0, y: 0 });
+    assert.equal(building.unlocks.expeditions.legacy, false);
+    assert.equal(stage(building), 'build');
+    await sql`UPDATE buildings SET completes_at=now()-interval '1 second' WHERE user_id=${userId} AND id=${building.result.buildingId}`;
+    assert.equal(stage(await post('/api/session')), 'launch');
+    const launched = await post('/api/game/expedition/start', { expeditionKey: survey.key });
+    assert.equal(stage(launched), 'active');
+    const zero = { ore: 0, energy: 0, parts: 0, credits: 0, science: 0, crystals: 0 };
+    assert.deepEqual(await expeditionBalances(userId), zero);
+
+    // Accelerate the clock and force a choice, but use the actual rolled cargo and artifact.
+    const expeditionId = launched.result.id;
+    await sql`UPDATE expeditions SET completes_at=now()-interval '1 second',event_key='distress_beacon'
+      WHERE user_id=${userId} AND id=${expeditionId}`;
+    const returned = await post('/api/session');
+    assert.equal(stage(returned), 'event');
+    const { baseReward, event } = returned.expeditions.runs.find(run => run.id === expeditionId);
+    const choice = event.choices.find(item => item.id === 'salvage');
+    assert.deepEqual(await expeditionBalances(userId), zero);
+    const decision = { expeditionId, choiceId: choice.id };
+    const accepted = await post('/api/game/expedition/resolve', decision);
+    assert.equal(stage(accepted), 'done');
+    const retry = await post('/api/game/expedition/resolve', decision);
+    assert.deepEqual(retry.result, accepted.result);
+    const reopened = await post('/api/session');
+    assert.equal(stage(reopened), 'done');
+    assert.equal(reopened.tutorial.completed, true);
+    assert.ok(reopened.research.completed.includes('extraction_ai'));
+    assert.equal(Number(reopened.stats.expeditions_completed), 1);
+    assert.deepEqual(reopened.expeditions.recent.find(run => run.id === expeditionId).result, accepted.result);
+    assert.deepEqual(await expeditionBalances(userId), { ...zero, ...baseReward, credits: baseReward.credits + choice.reward.credits });
+  });
+
   await t.test('expeditions hide cargo while travelling and reveal exact saved cargo when ready', async () => {
     const userId = await expeditionFixture();
     const id = await seededExpedition(userId, { status: 'active' });

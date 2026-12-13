@@ -23,6 +23,22 @@ function rows(page) {
   return Object.fromEntries([...page.matchAll(/data-contract-id="([^"]+)"[^>]*>(.*?)<\/article>/gs)].map(([, id, row]) => [id, row]));
 }
 
+test('a protocol sale compares the full credit budget and protects stock for the expedition center', () => {
+  const page = panel(null, {
+    resources: { ore: 1050, parts: 265, credits: 244 },
+    contracts: [{ ...ore, amount: 390, credit_reward: 1147 }, { ...parts, amount: 85, credit_reward: 1913 }],
+    storyGoal: { name: 'Экспедиционные протоколы', cost: { credits: 800 }, kind: 'research' },
+    flightExpenses: { steps: [
+      { label: 'Экспедиционные протоколы', cost: { credits: 800 } },
+      { label: 'Центр экспедиций', cost: BUILDINGS.expedition_center.baseBuildCost },
+    ], credits: 2000 },
+  });
+  const result = rows(page);
+  assert.match(result.ore, /останется накопить 609 кр.*Центр экспедиций.*140/);
+  assert.match(result.parts, /хватит на все этапы/);
+  assert.doesNotMatch(result.parts, /не хватит/);
+});
+
 test('first task singles out the smallest ready ore shipment without reordering or comparing parts', () => {
   const page = panel(first, { contracts: [
     parts, { ...ore, id: 'larger', amount: 350 }, ore,

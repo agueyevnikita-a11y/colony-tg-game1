@@ -5,7 +5,7 @@ import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { ResourceShortage } from '@/components/ResourceShortage';
 import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
 import { alloyPlan, labReserve, type LabPlan } from '@/lib/game/lab-budget';
-import type { SignalGoal } from '@/lib/game/signal-plan';
+import type { FlightExpenses, SignalGoal } from '@/lib/game/signal-plan';
 import type { TutorialStep } from '@/lib/game/tutorial';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { contractCompletionReceipt } from '@/lib/game/contract-receipt';
@@ -19,6 +19,7 @@ type Props = {
   resources: Record<string, unknown>;
   labBudget?: LabPlan | null;
   storyGoal?: SignalGoal;
+  flightExpenses?: FlightExpenses;
   workshop?: Omit<Parameters<typeof alloyPlan>[0], 'resources' | 'buildings'>;
   tutorial?: { completed?: boolean; current?: (Pick<TutorialStep, 'key' | 'reward'> & { conditionMet: boolean }) | null };
   onMap?: () => void;
@@ -110,6 +111,9 @@ export function ContractsPanel(props: Props) {
   const story = !step && props.tutorial?.completed !== false ? props.storyGoal : undefined;
   const goal = story ? { name: `цели «${story.name}»`, cost: story.cost } : starterGoal(props);
   const creditGap = Math.max(0, Math.ceil(number(story?.cost.credits) - number(props.resources.credits)));
+  const flightGap = Math.max(0, number(props.flightExpenses?.credits) - number(props.resources.credits));
+  const laterBuild = props.flightExpenses?.steps.find(item => (item.cost.ore || item.cost.parts)
+    && item.label !== story?.name && story?.kind === 'research');
   const delivery = creditGap > 0 ? contracts
     .filter(row => row.ready && Number.isFinite(row.deadline) && row.contract.resource === 'ore' && row.credits >= creditGap)
     .sort((a, b) => a.amount - b.amount || b.credits - a.credits)[0] : undefined;
@@ -250,7 +254,12 @@ export function ContractsPanel(props: Props) {
                 {contractId === delivery?.contractId && <strong className="contractCreditPick">
                   Для нужной суммы это самая маленькая доступная поставка руды.
                 </strong>}
-                {saleWarning(goal, contract.resource, stock, amount, reward)}
+                {flightGap > 0 && <div className="contractForecast">
+                  {credits >= flightGap ? 'После сделки кредитов хватит на все этапы до первой разведки.'
+                    : 'После сделки до первой разведки останется накопить ' + quantity(flightGap - credits) + ' кр.'}
+                </div>}
+                {saleWarning(laterBuild ? { name: 'стройки «' + laterBuild.label + '»', cost: laterBuild.cost } : goal,
+                  contract.resource, stock, amount, reward)}
               </div>
               <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance`} disabled={locked} onClick={() => void complete(contract)}>
                 {pendingId === contractId ? 'Выполняем контракт…' : 'Выполнить контракт'}

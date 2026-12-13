@@ -1,0 +1,13 @@
+.flightBudget { min-width:0; display:grid; gap:7px; color:#d5e5ee; font-size:12px; line-height:1.45; }
+.flightBatch,.flightOffers { display:flex; flex-wrap:wrap; align-items:center; gap:6px; background:rgba(95,197,174,.07); border-radius:12px; padding:9px 10px; }
+.flightBatch>span,.flightOffers>span { flex:1 1 184px; }
+.flightBatch strong { display:block; color:#abe7d7; }
+.flightBudget .miniButton { display:inline-flex; align-items:center; gap:5px; min-height:42px; }
+.flightLedger>summary { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:42px; }
+.flightLedger>summary>span:first-child { flex:1; min-width:126px; }
+.flightLedger>summary>span+span { color:#ffd28a; font-size:11px; }
+.flightRows>div { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:8px 0; border-top:1px solid var(--line); }
+.flightRows>div>span { flex:1 1 122px; font-weight:650; }
+.flightRows>div>div { display:flex; flex-wrap:wrap; gap:4px 10px; }
+.flightRows .gameAmount { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; font-size:12px; }
+.flightRows .amountLabel { color:#adc2d1; font-weight:400; }

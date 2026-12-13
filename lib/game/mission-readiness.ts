@@ -2,7 +2,7 @@ import { isRewardPeriodExpired } from './daily-login-claim';
 
 export type MissionReadyCounts = Record<'daily' | 'weekly' | 'achievements' | 'season', number>;
 
-type Quest = { progress?: unknown; target?: unknown; claimed_at?: unknown };
+type Quest = { progress?: unknown; target?: unknown; claimed_at?: unknown; credit_reward?: unknown };
 export type MissionReadinessSnapshot = {
   dailyLogin?: { today?: { claimed_at?: unknown } | null } | null;
   dailyQuests?: readonly Quest[] | null;
@@ -37,7 +37,21 @@ function readyQuests(quests: readonly Quest[] | null | undefined) {
   return (quests ?? []).filter(quest => {
     const progress = nonnegative(quest.progress), target = nonnegative(quest.target);
     return !quest.claimed_at && progress !== null && target !== null && target > 0 && progress >= target;
-  }).length;
+  });
+}
+
+/** Only show credits that can be collected in a known, current quest period. */
+export function questCreditOffers(game: MissionReadinessSnapshot, now: number) {
+  return (['daily', 'weekly'] as const).flatMap(period => {
+    const end = date(game.questPeriods?.[period]?.resetsAt);
+    if (!(Number.isFinite(end) && end > now)) return [];
+    const quests = period === 'daily' ? game.dailyQuests : game.weeklyQuests;
+    const credits = readyQuests(quests).reduce((sum, quest) => {
+      const amount = nonnegative(quest.credit_reward);
+      return amount && Number.isSafeInteger(amount) ? sum + amount : sum;
+    }, 0);
+    return credits > 0 ? [{ period, credits }] : [];
+  });
 }
 
 /** A badge describes this snapshot, never a new reward after its known period ends. */
@@ -51,9 +65,9 @@ export function missionReadiness(game: MissionReadinessSnapshot | null | undefin
   const dailyReset = game.questPeriods?.daily?.resetsAt;
   const weeklyReset = game.questPeriods?.weekly?.resetsAt;
   if (!isRewardPeriodExpired(dailyReset, now)) {
-    counts.daily = readyQuests(game.dailyQuests) + (game.dailyLogin?.today && !game.dailyLogin.today.claimed_at ? 1 : 0);
+    counts.daily = readyQuests(game.dailyQuests).length + (game.dailyLogin?.today && !game.dailyLogin.today.claimed_at ? 1 : 0);
   }
-  if (!isRewardPeriodExpired(weeklyReset, now)) counts.weekly = readyQuests(game.weeklyQuests);
+  if (!isRewardPeriodExpired(weeklyReset, now)) counts.weekly = readyQuests(game.weeklyQuests).length;
 
   const achievementStatus = new Map((game.achievements ?? []).map(row => [row.achievement_key, row]));
   counts.achievements = (game.achievementCatalog ?? []).filter(achievement => {

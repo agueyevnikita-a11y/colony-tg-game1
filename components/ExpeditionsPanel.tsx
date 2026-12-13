@@ -35,6 +35,7 @@ type Props = {
   onUpgradeHq: () => void;
   onResearch: (key?: string) => void;
   onRefresh: () => void;
+  onJournal?: () => void;
 };
 
 type Values = Record<string, any>;
@@ -192,6 +193,10 @@ export function ExpeditionsPanel(props: Props) {
     ]} />
     {!props.featureEnabled && <div className="xpPause" role="status">Новые запуски временно приостановлены. Результаты отправленных экспедиций можно получить.</div>}
     {receipt && <div className="xpReceipt" ref={receiptRef} tabIndex={-1} data-expedition-receipt={receipt.runId} role="status"><strong><GameIcon name="check" size={16} /> «{receipt.name}» завершена</strong><Receipt result={receipt.result} onArtifacts={props.onArtifacts} />
+      {props.onJournal && <div className="xpResearchReturn">
+        <p>Пилот передал запись с борта. {props.completedResearch?.includes('extraction_ai') ? 'Теперь можно сверить её с записью из шахты.' : 'Проверь, что услышали шахтёры.'}</p>
+        <button type="button" className="miniButton" disabled={locked} onClick={props.onJournal}>К журналу смены<GameIcon name="arrow" size={14} /></button>
+      </div>}
       {Number(receipt.result.science) > 0 && <div className="xpResearchReturn"><p>{props.researchGoal ? `Дальше по плану — «${props.researchGoal.name}».` : 'Наука зачислена.'}</p><button type="button" className="miniButton" disabled={locked} onClick={() => props.onResearch(props.researchGoal?.key)}>К исследованиям<GameIcon name="arrow" size={14} /></button></div>}
     </div>}
     {feedback?.target.startsWith('resolve:') && !runs.some((run) => feedback.target.startsWith(`resolve:${run.id}:`)) && notice(feedback.target)}
@@ -236,7 +241,7 @@ export function ExpeditionsPanel(props: Props) {
       const reward = record(option.reward);
       const scienceRange = expeditionScienceRange(reward.science, props.completedResearch);
       const isFocused = !!focusedArtifact && option.key === props.artifactFocus?.routeKey;
-      const routeFinds = ARTIFACTS.flatMap(artifact => {
+      const routeFinds = option.artifactChance === 0 ? [] : ARTIFACTS.flatMap(artifact => {
         const chance = artifactDropChance(option.key, artifact.id);
         return chance > 0 ? [{ artifact, chance }] : [];
       });

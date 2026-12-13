@@ -1,4 +1,6 @@
-import { BUILDINGS, type ResourceCost } from './config';
+import { expeditionByKey } from './expeditions';
+import type { GoalCost } from './goal-budget';
+import { BUILDINGS, HQ_UPGRADES, type ResourceCost } from './config';
 import { firstFlight, type FlightSnapshot } from './first-flight';
 import type { ResearchConfig } from './research';
 
@@ -12,9 +14,14 @@ export type FlightProgress = {
 
 export type SignalGoal = { name: string; cost: ResourceCost; kind: 'building' | 'research' };
 
+export type FlightExpenses = {
+  steps: { label: string; cost: GoalCost }[];
+  credits: number;
+};
+
 type PlanInput = {
   buildings: readonly { type: string; status?: string; level?: number | string; nextUpgrade?: { cost: ResourceCost } | null }[];
-  research?: { completed: readonly string[]; active?: unknown; catalog: readonly ResearchConfig[]; labStatus?: string };
+  research?: { completed: readonly string[]; active?: { research_key?: string } | null; catalog: readonly ResearchConfig[]; labStatus?: string };
   development?: FlightProgress;
   pinnedKey?: string | null;
   now: number;
@@ -65,7 +72,39 @@ export function signalPlan({ buildings, research, development, pinnedKey, now }:
   const needProtocols = protocols && flight.kind === 'research' && (followFlight || plannedResearchKey === protocols.key)
     && hqLevel >= protocols.unlockHq && completedSet.has('basic_theory') && !completedSet.has(protocols.key)
     && research?.labStatus === 'active' && !research?.active;
+  // A started technology and an upgrade are already paid. Prepare the next batch
+  // while either timer runs, without changing an unrelated, manually selected goal.
+  const active = research?.active;
+  const activeKey = active?.research_key;
+  const studyingMine = activeKey === 'extraction_ai';
+  const studyingProtocols = activeKey === 'expedition_protocols';
+  const towardFlight = followFlight || plannedResearchKey === 'expedition_protocols'
+    || (studyingMine && plannedResearchKey === 'extraction_ai');
+  let expenses: FlightExpenses | undefined;
+  if (towardFlight && (flight.kind === 'research' || flight.kind === 'build') &&
+      completedSet.has('basic_theory') && hqLevel >= 2 && (!active || studyingMine || studyingProtocols)
+      && (protocols || expeditionsUnlocked)) {
+    const steps: FlightExpenses['steps'] = [];
+    if (hqLevel === 2 && hq?.status === 'active') {
+      const cost = hq.nextUpgrade?.cost ?? HQ_UPGRADES[3].cost;
+      steps.push({ label: 'База ур. 3', cost });
+      if (studyingMine) workshopGoal = { name: 'База уровня 3', cost, kind: 'building' };
+    }
+    if (!expeditionsUnlocked && protocols && !studyingProtocols && !completedSet.has(protocols.key)) {
+      steps.push({ label: protocols.name, cost: { ...protocols.cost, science: protocols.science } });
+    }
+    if (!center) {
+      const { name, baseBuildCost: cost } = BUILDINGS.expedition_center;
+      steps.push({ label: name, cost });
+      if (hqLevel >= 3 || hq?.status === 'upgrading') workshopGoal = { name, cost, kind: 'building' };
+    }
+    if (steps.length) {
+      const survey = expeditionByKey('local_survey');
+      if (survey) steps.push({ label: survey.name, cost: survey.cost });
+      expenses = { steps, credits: steps.reduce((sum, row) => sum + (row.cost.credits ?? 0), 0) };
+    }
+  }
   const contractGoal: SignalGoal | undefined = needProtocols
     ? { name: protocols.name, cost: protocols.cost, kind: 'research' } : workshopGoal;
-  return { flight, plannedResearchKey, followFlight, followMine, workshopGoal, contractGoal, completedKeys, completedSet };
+  return { flight, plannedResearchKey, followFlight, followMine, workshopGoal, contractGoal, expenses, completedKeys, completedSet };
 }

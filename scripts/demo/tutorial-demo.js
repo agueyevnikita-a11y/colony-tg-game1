@@ -9,13 +9,34 @@ import { colonyUnlocks } from '@/lib/game/unlocks';
 import { TUTORIAL_STEPS, tutorialConditionMet } from '@/lib/game/tutorial';
 import { quoteFoundry, availableFoundryLinks, availableFoundryRecipes, foundryQueueCapacity, collectableFoundryJobs } from '@/lib/game/foundry';
 import { DECOR_CATALOG, decorByType, decorRequirements } from '@/lib/game/decor';
+import { ARTIFACTS, EXPEDITION_EVENTS, artifactByRoll, expeditionByKey, expeditionSlots } from '@/lib/game/expeditions';
+import { quoteExpeditionSettlement } from '@/lib/game/expedition-quote';
 
 const PASSIVE_RESOURCES = ['ore', 'energy', 'credits', 'science'];
 const CONTRACT_PERIOD = 6 * 3600 * 1000;
 // Do not sell unlocks for features that have no implementation in this session.
 const availableResearch = RESEARCH_TREE.filter(item =>
-  item.branch !== 'exploration' && item.unlockFeature !== 'market' && item.key !== 'archive_network');
-const unavailableBuildings = new Set(['expedition_center', 'logistics']);
+  (item.branch !== 'exploration' || ['expedition_protocols', 'signal_analysis'].includes(item.key))
+  && item.unlockFeature !== 'market' && item.key !== 'archive_network');
+const unavailableBuildings = new Set(['logistics']);
+const survey = expeditionByKey('local_survey');
+
+// The introductory survey always finds a probe, so the player can practise a choice.
+// Later launches use the normal distribution. Loot is fixed at launch, hidden until return.
+function surveyOutcome(first, completed) {
+  const { reward } = survey;
+  const draw = ([low, high]) => first ? Math.floor((low + high) / 2) : low + Math.floor(Math.random() * (high - low + 1));
+  const events = Object.keys(EXPEDITION_EVENTS);
+  return {
+    baseReward: {
+      ore: draw(reward.ore), credits: draw(reward.credits),
+      science: Math.floor(draw(reward.science) * productionMultipliers(completed).expeditionScience),
+      crystals: !first && Math.random() < reward.crystalsChance ? draw(reward.crystals) : 0,
+    },
+    baseArtifactId: !first && Math.random() < survey.artifactChance ? artifactByRoll(survey.key, Math.floor(Math.random() * 1000)) : null,
+    eventKey: first ? 'ancient_probe' : Math.random() < survey.eventChance ? events[Math.floor(Math.random() * events.length)] : null,
+  };
+}
 
 function guard(ok, message = 'Проверь выбранное действие.') {
   if (!ok) throw new Error(message);
@@ -53,22 +74,29 @@ export function createTutorialDemo(time = Date.now()) {
   const stamp = (delta = 0) => new Date(now + 1000 * delta).toISOString();
   const subscribers = new Set();
   const receipts = new Map();
+  const flights = new Map();
   const fractional = { ore: 0, energy: 0, credits: 0, science: 0 };
   const id = (prefix, items) => items.some(x => x.id === prefix) ? prefix + '-' + (++serial) : prefix;
   const startingBuildings = [['hq', 2, 2], ['mine', 0, 2], ['solar', 4, 2], ['warehouse', 2, 4]];
   let game = {
-    userId: 'qa', telegramUser: { id: 11001 }, returnReport: null,
+    userId: 'qa', telegramUser: { id: 11001 }, returnReport: null, offlineDemo: true,
     state: {
       user_id: 'qa', ore: 1100, energy: 300, parts: 0, credits: 700, crystals: 20,
       science: 0, hq_level: 1, premium: false, tutorial_step: 0,
     },
-    stats: { foundry_jobs_started: 0, contracts_completed: 0 },
+    stats: {
+      foundry_jobs_started: 0, contracts_completed: 0, expeditions_started: 0, expeditions_completed: 0,
+      artifacts_found: 0, unique_artifacts_found: 0,
+    },
     escrow: { ore: 0, parts: 0, energy: 0 },
     profile: { colony_name: 'Моя колония', profile_bio: '', profile_completed_at: null },
     buildings: startingBuildings.map(([type, x, y]) => ({ type, id: 'Building-' + type, x, y, level: 1, status: 'active' })),
     decor: [], cosmetics: [], activeJobs: [],
-    // Technology unlocks are real, but the offline demo cannot handle exchanges or flights.
-    flags: { closed_beta_banner: true, market: false, expeditions: false },
+    flags: { closed_beta_banner: true, market: false, expeditions: true },
+    expeditions: {
+      runs: [], recent: [], artifactCatalog: ARTIFACTS,
+      artifacts: ARTIFACTS.map(item => ({ ...item, count: 0, first_found_at: null, last_found_at: null })),
+    },
     research: { completed: [], active: null },
     contracts: [], contractsInfo: { enabled: false, nextAt: null }, inbox: { messages: [], unread: 0 },
   };
@@ -87,6 +115,19 @@ export function createTutorialDemo(time = Date.now()) {
     s.city_score = cityScore(game.buildings, hq);
     game.offlineCapHours = offlineCapHours(false, completed);
     game.unlocks = colonyUnlocks(completed);
+    const centerLevel = Math.max(0, ...game.buildings.filter(b => b.type === 'expedition_center' && b.status === 'active').map(b => b.level));
+    const unlocked = game.unlocks.expeditions.unlocked && hq >= survey.unlockHq && centerLevel > 0;
+    game.expeditions = {
+      ...game.expeditions, centerLevel, enabled: centerLevel > 0, slots: expeditionSlots(centerLevel, completed),
+      activeCount: game.expeditions.runs.length,
+      catalog: [{
+        ...survey, unlocked, lockReason: unlocked ? null : 'Нужен центр экспедиций',
+        ...(game.stats.expeditions_started === 0 && {
+          description: 'В первом вылете демо ты встретишь неизвестный зонд. Выбери, что забрать с собой. В следующих вылетах события и находки случайны.',
+          eventChance: 1, artifactChance: 0, reward: { ...survey.reward, crystalsChance: 0 },
+        }),
+      }],
+    };
     game.production = {
       partsMultiplier: effects.foundryParts, recipesEnabled: true,
       unlockedRecipes: availableFoundryRecipes(completed).map(recipe => recipe.id),
@@ -135,6 +176,7 @@ export function createTutorialDemo(time = Date.now()) {
     const hub = game.buildings.some(b => b.type === 'trade_hub' && b.status === 'active');
     return game.buildings.some(b => b.status !== 'active' && Date.parse(b.completes_at) <= now)
       || (game.research.active && Date.parse(game.research.active.completes_at) <= now)
+      || game.expeditions.runs.some(run => run.status === 'active' && Date.parse(run.completes_at) <= now)
       || game.activeJobs.some(j => Date.parse(j.completes_at) <= now && j.parts_reward + game.state.parts <= game.caps.parts)
       || (hub && (!game.contractsInfo.nextAt || Date.parse(game.contractsInfo.nextAt) <= now));
   }
@@ -182,6 +224,14 @@ export function createTutorialDemo(time = Date.now()) {
     const collected = new Set(collectableFoundryJobs(ready, game.caps.parts - game.state.parts));
     for (const job of collected) apply({ parts: job.parts_reward });
     game.activeJobs = game.activeJobs.filter(job => !collected.has(job));
+    for (const run of game.expeditions.runs) {
+      if (run.status !== 'active' || Date.parse(run.completes_at) > now) continue;
+      const { eventKey, baseReward, baseArtifactId } = flights.get(run.id);
+      Object.assign(run, {
+        status: eventKey ? 'event' : 'ready', baseReward, baseArtifactId,
+        event: eventKey ? EXPEDITION_EVENTS[eventKey] : null,
+      });
+    }
     settleContracts(hubReadyAt);
   }
 
@@ -271,6 +321,67 @@ export function createTutorialDemo(time = Date.now()) {
     return item;
   }
 
+  function launchSurvey(key) {
+    const data = game.expeditions;
+    guard(key === survey.key, 'В демо доступна только «Локальная разведка».');
+    guard(game.unlocks.expeditions.unlocked, 'Сначала изучи «Экспедиционные протоколы».');
+    guard(data.catalog[0].unlocked, 'Сначала построй центр экспедиций.');
+    guard(data.runs.length < data.slots, 'Все слоты экспедиций заняты.');
+    apply(survey.cost, -1);
+    const run = {
+      id: 'survey-' + (++serial), expedition_key: key, status: 'active',
+      started_at: stamp(), completes_at: stamp(survey.durationSec),
+    };
+    flights.set(run.id, surveyOutcome(game.stats.expeditions_started === 0, new Set(game.research.completed)));
+    data.runs.unshift({ ...run, config: survey, baseReward: null, baseArtifactId: null, event: null });
+    game.stats.expeditions_started++;
+    return run;
+  }
+
+  function receiveSurvey(id, choiceId) {
+    const data = game.expeditions;
+    const outcome = flights.get(id);
+    guard(outcome, 'Экспедиция не найдена.');
+    if (outcome.result) {
+      guard(outcome.result.choiceId === (choiceId ?? null), 'Для этой экспедиции уже выбрано другое решение.');
+      return outcome.result;
+    }
+    const run = data.runs.find(item => item.id === id);
+    guard(run && run.status !== 'active', 'Экспедиция ещё не вернулась.');
+    const choice = run.event?.choices.find(item => item.id === choiceId);
+    if (run.status === 'event') guard(choice, 'Выбери решение для события.');
+    else guard(choiceId === undefined, 'Для этой экспедиции не требуется выбор решения.');
+    const cost = choice?.cost ?? {};
+    const extra = choice?.reward ?? {};
+    const quote = quoteExpeditionSettlement(outcome.baseReward, extra, cost, game.state, game.caps);
+    guard(!Object.keys(quote.storageShortages).length, 'На складе не хватает места. Освободи место и забери груз позже.');
+    guard(quote.canClaim, 'Не хватает ресурсов для выбранного решения.');
+    apply(cost, -1);
+    apply(quote.reward);
+    const finds = [outcome.baseArtifactId, extra.artifactId].filter(Boolean);
+    for (const artifactId of finds) {
+      const artifact = data.artifacts.find(item => item.id === artifactId);
+      if (!artifact.count) game.stats.unique_artifacts_found++;
+      game.stats.artifacts_found++;
+      artifact.count++;
+      artifact.first_found_at ??= stamp();
+      artifact.last_found_at = stamp();
+    }
+    const result = {
+      ...quote.reward, cost: { ...cost }, choiceId: choice?.id ?? null,
+      artifactId: finds[0] ?? null, extraArtifactId: finds[1] ?? null,
+    };
+    data.runs = data.runs.filter(item => item.id !== id);
+    data.recent.unshift({
+      id, expedition_key: survey.key, config: survey, status: 'claimed', reward_claimed: true,
+      started_at: run.started_at, completed_at: stamp(), event_key: outcome.eventKey, event_choice: result.choiceId, result,
+    });
+    data.recent = data.recent.slice(0, 8);
+    game.stats.expeditions_completed++;
+    flights.set(id, { result });
+    return result;
+  }
+
   function perform(url, body = {}) {
     const s = game.state;
     const b = game.buildings.find(b => b.id === body.buildingId);
@@ -299,6 +410,10 @@ export function createTutorialDemo(time = Date.now()) {
       }
       case '/api/game/research/start':
         return startResearch(body.researchKey);
+      case '/api/game/expedition/start':
+        return launchSurvey(body.expeditionKey);
+      case '/api/game/expedition/resolve':
+        return receiveSurvey(body.expeditionId, body.choiceId);
       case '/api/game/build': {
         checkCell();
         checkBuild();

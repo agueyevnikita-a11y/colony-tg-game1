@@ -7,6 +7,7 @@ import '@/app/signal-journal.css';
 
 type Props = {
   colonyName?: string;
+  journalRef?: React.Ref<HTMLDetailsElement>;
   tutorialStep: number;
   conditionMet: boolean;
   graduated: boolean;
@@ -24,7 +25,7 @@ type Props = {
 
 // Reconstruct the log from confirmed milestones, including for players who joined before the story.
 // The reports are fiction. No local save, deadline, random drop or extra reward is required.
-export function SignalJournal({ colonyName, tutorialStep, conditionMet, graduated, labStatus, completed,
+export function SignalJournal({ journalRef, colonyName, tutorialStep, conditionMet, graduated, labStatus, completed,
   catalog, flight, centerPending, busy, target, onPlanChange, onAction, onRefresh }: Props) {
   const reached = (index: number) => graduated || tutorialStep > index || (tutorialStep === index && conditionMet);
   const theory = graduated && completed.has('basic_theory');
@@ -97,7 +98,7 @@ export function SignalJournal({ colonyName, tutorialStep, conditionMet, graduate
     </button>;
   };
   const build = flight.kind === 'build' && !centerPending;
-  return <details className="gameDetails signalJournal" data-story-chapter={chapter}>
+  return <details ref={journalRef} className="gameDetails signalJournal" data-story-chapter={chapter}>
     <summary>
       <svg viewBox="0 0 42 30" width="42" height="30" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
         <path d="M0 16h4l2-10 3 19 2-9h3l2-13 3 24 2-11h3l2-10 3 19 2-9h3" />

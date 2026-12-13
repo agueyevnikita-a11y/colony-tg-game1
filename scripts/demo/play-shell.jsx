@@ -23,6 +23,10 @@ function timeReport(before, after, seconds) {
   if (seconds === 8 * 3600) return after.returnReport
     ? 'Прошло 8 часов. Отчёт о смене на карте города.' : 'Прошло 8 часов.';
   const events = [seconds === 3600 ? 'Прошёл 1 час' : 'Прошло 5 минут'];
+  if (before.expeditions?.runs.some(run => run.status === 'active' &&
+    after.expeditions?.runs.some(next => next.id === run.id && (next.status === 'event' || next.status === 'ready')))) {
+    events.push('Разведка вернулась. Проверь груз в экспедициях.');
+  }
   const research = before.research.active;
   if (research && after.research.completed.includes(research.research_key)) {
     const item = after.research.catalog.find(t => t.key === research.research_key);
@@ -76,10 +80,10 @@ function Demo() {
   };
   const constrain = event => {
     const button = event.target.closest?.('button.tab') ?? event.target.closest?.('button.sectionTab');
-    if (button && /^(Магазин|Связи|Рынок|Экспедиции|Артефакты)/.test(button.getAttribute('aria-label') || button.textContent.trim())) {
+    if (button && /^(Магазин|Связи|Рынок)/.test(button.getAttribute('aria-label') || button.textContent.trim())) {
       event.preventDefault();
       event.stopPropagation();
-      show('Этот раздел доступен в полной игре. В демо можно строить, плавить детали, выполнять контракты и изучать технологии.');
+      show('Этот раздел доступен в полной игре. В демо можно строить, торговать, изучать технологии и отправляться в локальную разведку.');
     }
   };
   return <>

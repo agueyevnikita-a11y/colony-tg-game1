@@ -6,7 +6,7 @@ import test from 'node:test';
 registerHooks({ resolve(specifier, context, next) {
   return next(specifier.startsWith('.') && !extname(specifier) && context.parentURL?.endsWith('.ts') ? `${specifier}.ts` : specifier, context);
 } });
-const { missionReadiness } = await import('../lib/game/mission-readiness.ts');
+const { missionReadiness, questCreditOffers } = await import('../lib/game/mission-readiness.ts');
 
 const now = Date.parse('2030-01-01T12:00:00.000Z');
 const iso = value => new Date(value).toISOString();
@@ -23,6 +23,18 @@ const snapshot = () => ({
     claims: [{ level: '1' }],
     rewards: [{ level: 1, points: 25 }, { level: 2, points: '75' }, { level: 3, points: 150 }],
   },
+});
+
+test('flight funding lists only valid credits from unclaimed quests with a current period', () => {
+  const game = snapshot();
+  game.dailyQuests.forEach(row => row.credit_reward = 300);
+  game.weeklyQuests[0].credit_reward = '900';
+  game.weeklyQuests.push({ ...quest(), credit_reward: 1500 }, { ...quest(), credit_reward: 'NaN' });
+  assert.deepEqual(questCreditOffers(game, now), [{ period: 'daily', credits: 300 }, { period: 'weekly', credits: 2400 }]);
+  assert.deepEqual(questCreditOffers(game, now + 100), [{ period: 'weekly', credits: 2400 }]);
+  assert.deepEqual(questCreditOffers(game, now + 200), []);
+  assert.deepEqual(questCreditOffers({ ...game, questPeriods: {} }, now), []);
+  assert.deepEqual(questCreditOffers({}, now), []);
 });
 
 test('badges join achievement catalogue and exclude claimed, unfinished and unreached rewards', () => {

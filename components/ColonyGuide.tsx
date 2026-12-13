@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { BuildingArt } from '@/components/BuildingArt';
+import { FlightBudget } from '@/components/FlightBudget';
 import { SignalJournal } from '@/components/SignalJournal';
 import { signalPlan, type FlightProgress } from '@/lib/game/signal-plan';
 import { collectableFoundryJobs } from '@/lib/game/foundry';
@@ -34,6 +35,7 @@ type Props = {
   };
   plannedResearchKey?: string | null;
   colonyName?: string;
+  journalRef?: React.Ref<HTMLDetailsElement>;
   onPlanChange?: (key: string) => void;
   focus?: 'research' | 'supplies';
   onFocusChange?: (focus: 'research' | 'supplies') => void;
@@ -42,6 +44,7 @@ type Props = {
     jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
     supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean;
     marketEnabled?: boolean;
+    questCredits?: readonly { period: 'daily' | 'weekly'; credits: number }[];
     labBatch?: LabOrder | null; storyBatch?: LabOrder | null; offlineCapHours?: number;
   };
 };
@@ -169,7 +172,7 @@ function remainingTime(endsAt: unknown, now: number) {
   if (!seconds) return 'Время вышло. Проверь готовность здания.';
   return `Осталось ${durationText(seconds)}`;
 }
-export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, research, plannedResearchKey: pinnedKey, focus = 'research', onFocusChange, development, onPlanChange, colonyName }: Props) {
+export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, research, plannedResearchKey: pinnedKey, focus = 'research', onFocusChange, development, onPlanChange, colonyName, journalRef }: Props) {
   const id = useId();
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -205,7 +208,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const expeditionCenter = buildings.find(building => building.type === 'expedition_center' && building.status === 'active') ?? buildings.find(building => building.type === 'expedition_center');
   const otherBuildingPending = ['building', 'upgrading'].includes(logistics?.status ?? '') || ['building', 'upgrading'].includes(expeditionCenter?.status ?? '');
   const expeditionsEnabled = development?.expeditionsEnabled !== false;
-  const { flight, plannedResearchKey, followFlight, followMine, completedKeys, completedSet } =
+  const { flight, plannedResearchKey, followFlight, followMine, completedKeys, completedSet, expenses, workshopGoal } =
     signalPlan({ buildings, research, development, pinnedKey, now });
   const flightEnd = flight.kind === 'active' ? flight.endsAt : null;
   const waitingForParts = completed && !!development?.jobs?.length;
@@ -244,7 +247,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
 
   const catalog = Array.isArray(research?.catalog) ? research.catalog : [];
   const activeTechnology = catalog.find((item) => item.key === currentResearch?.research_key);
-  const journal = <SignalJournal colonyName={colonyName} tutorialStep={step} conditionMet={canClaim}
+  const journal = <SignalJournal journalRef={journalRef} colonyName={colonyName} tutorialStep={step} conditionMet={canClaim}
     graduated={completed} labStatus={labStatus}
     completed={completedSet} catalog={catalog} flight={flight} centerPending={!!expeditionCenter} busy={locked}
     target={pinnedKey} onPlanChange={onPlanChange} onAction={onAction} onRefresh={onRefresh} />;
@@ -537,6 +540,10 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <p className="colonyGoalStorage goalFunded">{nextAction === 'build_lab' ? 'Все ресурсы для стройки на складе.' : mining ? 'Науки, деталей и кредитов хватает для запуска.' : 'Науки и кредитов хватает для запуска.'}</p>}
       {budget && <GoalNeeds budget={budget} onAction={onAction} buildings={buildings} labBatch={batch}
         storageResearch={catalog.find(item => item.key === 'compact_storage' && !completedSet.has(item.key))} />}
+      {expenses && development && <FlightBudget plan={expenses} credits={Number(development.resources.credits)}
+        offers={development.questCredits} busy={locked} onAction={onAction}
+        parallel={currentResearch || protocols || hq?.status === 'upgrading' ? development.storyBatch : null}
+        stock={development.resources} goal={workshopGoal?.name} />}
       <details key={nextAction} className="gameDetails"><summary>План действий</summary>
         <p>{nextWhy}</p>
         <p>{nextHint}</p>

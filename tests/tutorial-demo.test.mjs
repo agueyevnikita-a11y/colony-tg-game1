@@ -183,17 +183,17 @@ test('demo time jumps do not backdate research bonuses and research unlocks appl
   const contractId = getState().contracts.find(item => item.resource === 'ore').id;
   await call('contracts/complete', { contractId });
   const previous = getState();
-  for (const key of ['trade_network', 'expedition_protocols', 'deep_navigation', 'archive_network']) {
+  for (const key of ['trade_network', 'deep_navigation', 'archive_network']) {
     assert.ok(!previous.research.catalog.some(item => item.key === key));
     await assert.rejects(study(key), /полной версии/);
   }
-  for (const type of ['logistics', 'expedition_center']) {
+  for (const type of ['logistics']) {
     assert.ok(!previous.catalog.some(item => item.type === type));
     await assert.rejects(call('build', { type, x: 4, y: 4 }), /полной версии/);
   }
   assert.equal(getState(), previous, 'unavailable content never spends player resources');
   assert.ok(previous.research.catalog.every(item => item.prereqs.every(key => previous.research.catalog.some(entry => entry.key === key))));
-  await assert.rejects(call('expedition/start'), /полной версии/);
+  await assert.rejects(call('expedition/start', { expeditionKey: 'local_survey' }), /протоколы/i);
   await assert.rejects(api('/api/market/order/create'), /полной версии/);
 });
 
@@ -376,6 +376,59 @@ test('timing the first HQ3 upgrade depends on the evening mine, morning shipment
     assert.equal(stock().parts, 15);
     advance(600);
     assert.equal(stock().hq_level, 3);
+  });
+});
+
+test('two evening mines fund the first survey via either a refreshed parts contract or both ore contracts', async t => {
+  for (const byParts of [true, false]) await t.test(byParts ? 'sell spare parts' : 'sell ore', async () => {
+    const { getState, advance, build, smelt, study, call } = await reachBase({ hubWait: 45 });
+    await build('mine', 1, 1);
+    await smelt(3);
+    advance(26 * 60);
+    await build('research_lab', 3, 3);
+    advance(1300);
+    await study('basic_theory');
+    advance(300);
+    await smelt(1);
+    advance(8 * hour);
+
+    let elapsed = 0;
+    const until = minute => { advance((minute - elapsed) * 60); elapsed = minute; };
+    const sell = amount => call('contracts/complete', { contractId: getState().contracts.find(c => c.amount === amount).id });
+    await smelt(2);
+    until(10);
+    await sell(70);
+    await study('extraction_ai');
+    await smelt(5);
+    until(35);
+    await call('building/upgrade', { buildingId: 'Building-hq' });
+    until(45);
+    assert.equal(getState().state.credits, 244);
+    if (byParts) {
+      await smelt(5);
+      until(120);
+      await smelt(3);
+      until(200);
+      await sell(85);
+    } else {
+      await sell(390);
+      until(120);
+      await sell(455);
+      until(225);
+      await smelt(5);
+    }
+    until(270);
+    await study('expedition_protocols');
+    until(byParts ? 280 : 405);
+    await build('expedition_center', 3, 1);
+    until(elapsed + 15);
+    assert.equal(getState().state.credits, byParts ? 157 : 729);
+    const { result } = await call('expedition/start', { expeditionKey: 'local_survey' });
+    assert.equal(elapsed, byParts ? 295 : 420);
+    until(elapsed + 15);
+    await call('expedition/resolve', { expeditionId: result.id, choiceId: 'decode' });
+    assert.equal(getState().state.credits, byParts ? 582 : 1154);
+    assert.equal(getState().stats.expeditions_completed, 1);
   });
 });
 

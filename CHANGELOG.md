@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.32-beta.1 — First flight
+- Preview ore payback, storage pressure and the remaining HQ budget before confirming a second mine.
+- Show the unpaid costs of the first survey, available mission credits, simultaneous smelting and the impact of a contract on the construction reserve. Keep all existing prices, production rates and live rewards.
+- Link a successful delivery to the shift journal. Unlock the three polar station entries from already claimed supply stages, including prior completions.
+- Enable the expedition center and local survey in the offline demo, including a guided probe encounter, storage checks, settlement and the first scene of the polar story.
+- Exercise the complete flight against PostgreSQL and the demo, including a repeated settlement and a reopened journal.
+
 ## 1.14.31-beta.1 — First morning
 - Show settled income and completed work on return after at least 30 minutes. Use the actual income horizon and issued whole batches. Keep uncollected parts separate. The receipt lives in the current client session and never triggers a claim.
 - Price Adaptive Mining at 159 science so an ordinary eight-hour break after Applied Xenology covers the research. Keep all other technology prices, income rates and offline limits unchanged.

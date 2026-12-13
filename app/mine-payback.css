@@ -1,0 +1,10 @@
+.minePayback {
+  display:grid; gap:5px; margin:9px 0; padding:9px 10px;
+  border-radius:11px; background:#0b1c2499; border:1px solid #91dabb36;
+  font-size:12px; line-height:1.45; color:#c6dcdf; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.minePaybackRates,.minePaybackRates>span { display:flex; align-items:center; gap:5px; }
+.minePaybackRates { flex-wrap:wrap; justify-content:space-between; color:var(--text); font-size:13px; }
+.minePayback strong { color:var(--accent); }
+.minePaybackWarning { color:#f1ce96; }
+.minePaybackBalance { color:var(--muted); }

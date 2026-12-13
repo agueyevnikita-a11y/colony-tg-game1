@@ -26,6 +26,8 @@ import { ConstructionStatus } from '@/components/ConstructionStatus';
 import { InviteEntry, PublicAccessNotice } from '@/components/ColonyAccess';
 import { ColonyWelcome } from '@/components/ColonyWelcome';
 import { SupportContact } from '@/components/SupportContact';
+import { MinePayback } from '@/components/MinePayback';
+import { MinuteJournal } from '@/components/MinuteJournal';
 import { ColonyGuide } from '@/components/ColonyGuide';
 import { ColonyGuideEntry } from '@/components/ColonyGuideEntry';
 import { ColonyEventCard } from '@/components/ColonyEventCard';
@@ -51,6 +53,7 @@ import './front.css';
 import type { FoundryLink, FoundryMode, FoundryRecipeKey } from '@/lib/game/foundry';
 import { constructionQueue, creditSource } from '@/lib/game/construction';
 import { goalBudget } from '@/lib/game/goal-budget';
+import { questCreditOffers } from '@/lib/game/mission-readiness';
 import { signalPlan } from '@/lib/game/signal-plan';
 import { ShiftReport, useShiftReport } from '@/components/ShiftReport';
 import { alloyPlan, labPlan } from '@/lib/game/lab-budget';
@@ -194,7 +197,8 @@ export default function Home() {
   const invoiceOpening = useRef(false);
   const navigationToTop = useRef(false);
   const [guideNavigationVersion, setGuideNavigationVersion] = useState(0);
-  const guideNavigationPending = useRef<'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
+  const journalRef = useRef<HTMLDetailsElement>(null);
+  const guideNavigationPending = useRef<'journal' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
   const publicCityRef = useRef<HTMLElement>(null);
   const colonyEventsRef = useRef<HTMLDivElement>(null);
   const contractsRef = useRef<HTMLDivElement>(null);
@@ -448,10 +452,11 @@ export default function Home() {
   useEffect(() => {
     const target = guideNavigationPending.current;
     if (inspectorOpen && target === 'map') { guideNavigationPending.current = null; return; }
-    const refs = { map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
+    const refs = { journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
     const element = target ? refs[target].current : null;
     if (element) {
       guideNavigationPending.current = null;
+      if (target === 'journal' && journalRef.current) journalRef.current.open = true;
       element.setAttribute('tabindex', '-1');
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -479,7 +484,11 @@ export default function Home() {
     if (action === 'build_lab') return beginPlacement('research_lab');
     if (action === 'build_logistics') return beginPlacement('logistics');
     if (action === 'build_expedition_center') return beginPlacement('expedition_center');
-    if (action === 'map') {
+    if (action === 'journal') {
+      setSelectedBuildingId(null);
+      showSection('city', 'map');
+      guideNavigationPending.current = 'journal';
+    } else if (action === 'map') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = 'map';
@@ -522,7 +531,8 @@ export default function Home() {
     } else if (action === 'contracts') {
       setSupplyView('contracts');
       showSection('city', 'contracts'); guideNavigationPending.current = 'contracts';
-    } else if (action === 'supplies') {
+    } else if (action === 'supplies' || action === 'polar_lab') {
+      if (action === 'polar_lab') chooseSupplyProject('polar_lab');
       setSupplyView('projects');
       showSection('city', 'contracts'); guideNavigationPending.current = 'contracts';
     } else if (action === 'upgrade_hq') {
@@ -562,8 +572,8 @@ export default function Home() {
       showSectionFromGuide('build', 'artifacts');
     } else if (action === 'achievements') {
       openAchievements('all');
-    } else if (action === 'daily') {
-      showSectionFromGuide('missions', 'daily');
+    } else if (action === 'daily' || action === 'weekly') {
+      showSectionFromGuide('missions', action);
     } else if (action === 'alliance') {
       showSectionFromGuide('social', 'alliance');
     } else if (action === 'rating') {
@@ -1134,14 +1144,18 @@ export default function Home() {
         }}
         onProduction={() => navigateGuide('production')} />}
 
-      {tab === 'city' && subsections.city === 'map' && !editingMap && <ColonyGuide key={planOwner} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
+      {tab === 'city' && subsections.city === 'map' && !editingMap && <ColonyGuide key={planOwner} journalRef={journalRef} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
         focus={activeGuideFocus} onFocusChange={chooseGuideFocus} onPlanChange={chooseResearchTarget} colonyName={game.profile?.colony_name}
         development={{ resources: s, oreRate: productionResourceRates?.ore, scienceRate: game.scienceRate,
-              ...flightProgress, marketEnabled: game.flags?.market, labBatch, storyBatch, offlineCapHours: game.offlineCapHours,
+              ...flightProgress, marketEnabled: game.flags?.market, labBatch, storyBatch,
+              questCredits: story?.expenses ? questCreditOffers(game, Date.now()) : undefined, offlineCapHours: game.offlineCapHours,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
               supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
         onClaim={async () => { try { await api('/api/game/tutorial/claim'); } catch (error) { setMessage(''); throw error; } }} />}
+
+      {tab === 'city' && subsections.city === 'map' && !editingMap &&
+        <MinuteJournal key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />}
 
       {tab === 'city' && <>
         {subsections.city === 'map' && <div data-section-panel="city-map">
@@ -1218,6 +1232,7 @@ export default function Home() {
             {sitePreview && <FoundryLinksCard preview={sitePreview} title="Соседство цеха"
               caption={movingFoundry ? 'Оплаченные заказы сохранятся.' : 'Экономия на одном цикле стандартного сплава.'} />}
             <div className="placementPrice">{movingFoundry ? 'Перенос бесплатный' : placementCost ? <>Спишется {costDisplay(placementCost)}</> : 'Не удалось получить цену'}</div>
+            {placementType === 'mine' && !placementBlocked && <MinePayback game={game} />}
             {needsLab && !placementBlocked && !movingFoundry && placementType !== 'research_lab' && placementCost &&
               <LabSpendingNotice resources={s} cost={placementCost} plan={labBudget} />}
             <div className="placementActions">
@@ -1389,7 +1404,7 @@ export default function Home() {
           onOpenCollection={() => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>
         <div hidden={supplyView !== 'contracts'}><ContractsPanel key={planOwner}
-          contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} storyGoal={story?.contractGoal} workshop={workshop} onMap={() => openSubsection('map')}
+          contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} storyGoal={story?.contractGoal} flightExpenses={story?.expenses} workshop={workshop} onMap={() => openSubsection('map')}
           buildings={game.buildings ?? []} resources={s} busy={busy}
           onComplete={async (contractId) => {
             try { return await api('/api/game/contracts/complete', { contractId }); }
@@ -1510,6 +1525,8 @@ export default function Home() {
             energy: Math.max(0, Number(game.caps?.energy ?? 0) - Number(game.escrow?.energy ?? 0)),
             parts: Math.max(0, Number(game.caps?.parts ?? 0) - Number(game.escrow?.parts ?? 0)),
           }}
+          onJournal={game.tutorial?.completed && game.research?.completed?.includes('basic_theory') &&
+            Number(game.stats?.expeditions_completed ?? 0) <= 1 ? () => navigateGuide('journal') : undefined}
           onStart={async (expeditionKey) => {
             try { return await api('/api/game/expedition/start', { expeditionKey }); }
             catch (error) { setMessage(''); throw error; }

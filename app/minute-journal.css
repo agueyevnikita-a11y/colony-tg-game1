@@ -1,0 +1,23 @@
+.minuteJournal {
+  margin:0 0 10px; padding:3px 11px;
+  border:1px solid #335360; border-radius:14px;
+  background:linear-gradient(112deg,#183746,#101f2a 64%);
+}
+.minuteJournal > summary { color:#e4f1f6; font-size:13px; }
+.minuteJournal > summary svg { color:#9bd9e8; flex:none; }
+.minuteJournal > summary span { flex:1; min-width:0; }
+.minuteJournal > summary small { display:block; font-size:11px; color:#9bd9e8; letter-spacing:.03em; }
+.minuteLog { padding:10px 2px; border-top:1px solid #335360; }
+.minuteLog p { margin:0; font-size:13px; color:#d5e5ea; line-height:1.45; }
+.minuteLog > * + * { margin-top:10px; }
+.minuteLog strong { display:block; font-size:12px; color:#9bd9e8; margin-bottom:2px; }
+.minuteRecord { padding:9px 10px; border-radius:9px; background:#0b1821; }
+.minuteRecord strong { color:#f4ce90; }
+.minuteNext { padding-top:9px; border-top:1px solid #335360; }
+.minuteNext p { color:#eef6f8; }
+.minuteNext .miniButton {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  width:100%; min-height:44px; margin-top:8px;
+  text-align:left; white-space:normal; line-height:1.35;
+}
+.minuteNext .gameIcon { flex:none; }
