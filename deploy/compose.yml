@@ -50,9 +50,13 @@ services:
       ALLOW_DEV_AUTH: "false"
       ACCOUNT_ERASURE_SECRET: ${ACCOUNT_ERASURE_SECRET:?Set a separate permanent 64-hex ACCOUNT_ERASURE_SECRET}
       ACCOUNT_CLOSURE_DIR: /app/privacy/accounts
+      COLONY_SUPPORT_DIR: /app/support-config
+      COLONY_SUPPORT_DATA: /app/support-data
       PRIVACY_RECORD_UID: "1000"
     volumes:
       - /opt/colony/shared/privacy/accounts:/app/privacy/accounts
+      - /opt/colony/shared/telegram-support/config:/app/support-config:ro
+      - /opt/colony/shared/telegram-support/data:/app/support-data
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:

@@ -321,6 +321,64 @@ test('first morning: one eight-hour break covers mining science, one paid cycle 
   assert.ok(getState().research.completed.includes(mining.key));
 });
 
+test('timing the first HQ3 upgrade depends on the evening mine, morning shipment and parallel smelting', async t => {
+  const routes = [
+    { mine: 'none', sale: 'ore', readyAt: 6 * hour + 33 * 60 + 55, creditsLeft: 21 },
+    { mine: 'none', sale: 'parts', readyAt: 4 * hour + 51 * 60 + 46, creditsLeft: 344 },
+    { mine: 'morning', sale: 'parts', readyAt: 2 * hour + 55 * 60 + 1, creditsLeft: 244 },
+    { mine: 'evening', sale: 'parts', readyAt: 35 * 60, creditsLeft: 244 },
+    { mine: 'evening', sale: 'ore', creditGap: 79 },
+  ];
+  for (const route of routes) await t.test(`extra mine: ${route.mine}, sell ${route.sale}`, async () => {
+    const { getState, advance, build, smelt, study, call } = await reachBase({ hubWait: 45 });
+    const stock = () => getState().state;
+    if (route.mine === 'evening') await build('mine', 1, 1);
+    await smelt(3);
+    advance(900);
+    if (route.mine === 'evening') {
+      assert.ok(stock().ore < BUILDINGS.research_lab.baseBuildCost.ore);
+      advance(11 * 60);
+    }
+    await build('research_lab', 3, 3);
+    advance(300 + 1000);
+    await study('basic_theory');
+    advance(300);
+    await smelt(1);
+    advance(8 * hour);
+
+    if (route.mine === 'morning') await build('mine', 1, 1);
+    const productionDelay = route.sale === 'parts' ? 600 : 0;
+    if (productionDelay) {
+      await smelt(2);
+      advance(productionDelay);
+    }
+    const contract = getState().contracts.find(item => item.resource === route.sale);
+    assert.equal(contract.amount, route.sale === 'parts' ? 70 : 390);
+    await call('contracts/complete', { contractId: contract.id });
+    await study('extraction_ai');
+    // Keep the foundry running while the lab is busy. The last cycle may finish after research.
+    await smelt(5);
+    const upgrade = () => call('building/upgrade', { buildingId: 'Building-hq' });
+    if (route.creditGap) {
+      advance(25 * 60);
+      assert.ok(stock().ore >= 1000 && stock().parts >= 180);
+      assert.equal(800 - stock().credits, route.creditGap);
+      await assert.rejects(upgrade);
+      assert.equal(stock().hq_level, 2);
+      return;
+    }
+    advance(route.readyAt - productionDelay - 1);
+    assert.ok(getState().research.completed.includes('extraction_ai'));
+    assert.ok(stock().ore < 1000 || stock().parts < 180, 'one second before the upgrade');
+    advance(1);
+    await upgrade();
+    assert.equal(stock().credits, route.creditsLeft);
+    assert.equal(stock().parts, 15);
+    advance(600);
+    assert.equal(stock().hq_level, 3);
+  });
+});
+
 test('return report follows the passive horizon, completed work and a single settlement only', async () => {
   const { getState, study, advance, build } = await startLab();
   advance(300 + 1000);
