@@ -8,6 +8,29 @@ import { permanentProductOwned } from '@/lib/game/product-ownership';
 import { assertFeature } from '@/lib/server/feature-flags';
 export const runtime='nodejs';
 type ProductId=keyof typeof PRODUCTS;
+const invoiceText: Record<ProductId, { title: string; label: string; description: string }> = {
+  premium_30d: {
+    title: `Premium на ${PRODUCTS.premium_30d.days} дней`, label: 'Бонусы в Colony Games',
+    description: 'Строй быстрее и добывай больше ресурсов. Без автопродления.',
+  },
+  theme_neon: {
+    title: 'Неоновый город', label: 'Тема города',
+    description: 'Оформи город в неоновых цветах. Выбери тему в разделе «Моё оформление».',
+  },
+  weather_aurora: {
+    title: 'Северное сияние', label: 'Эффект неба',
+    description: 'Добавь в небо над городом полярное сияние. Включи его в разделе «Моё оформление».',
+  },
+  frame_orbit: {
+    title: 'Орбитальная рамка', label: 'Оформление профиля',
+    description: 'Примерь рамку «Орбита» в разделе «Моё оформление».',
+  },
+  founder_pack: {
+    title: 'Набор основателя', label: 'Четыре предмета',
+    description: 'В набор входят знак, монумент, рамка и небо основателя.',
+  },
+};
+
 export async function POST(request:Request){
   try{
     const auth=getInitDataFromRequest(request);const userId=await ensurePlayer(auth.user,auth.startParam);
@@ -36,7 +59,8 @@ export async function POST(request:Request){
       RETURNING id
     `;
     if(!purchase)throw new Error('Покупки за Stars временно недоступны. Помощь: /paysupport.');
-    const tgResponse=await fetch(`https://api.telegram.org/bot${token}/createInvoiceLink`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:product.title,description:'Digital item for COLONY Mini App',payload,currency:'XTR',prices:[{label:product.title,amount:product.stars}]})});
+    const { title, label, description } = invoiceText[productId as ProductId];
+    const tgResponse=await fetch(`https://api.telegram.org/bot${token}/createInvoiceLink`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title,description,payload,currency:'XTR',prices:[{label,amount:product.stars}]})});
     const data=await tgResponse.json() as any;if(!data.ok)throw new Error(data.description??'Telegram invoice error');
     return NextResponse.json({ok:true,invoiceLink:data.result,purchaseId:purchase.id});
   }catch(error){return NextResponse.json({ok:false,error:error instanceof Error?error.message:'Unknown error'},{status:400});}

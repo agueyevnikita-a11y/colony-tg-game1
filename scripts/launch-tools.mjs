@@ -5,9 +5,9 @@ import { validateLaunchConfig } from './launch-config.mjs';
 // Commands, payment receipts/refunds and write_access_allowed all arrive as message.
 export const ALLOWED_UPDATES = ['message', 'pre_checkout_query'];
 export const BOT_COMMANDS = [
-  { command: 'start', description: 'Открыть COLONY' },
-  { command: 'help', description: 'Как играть и связаться с поддержкой' },
-  { command: 'paysupport', description: 'Помощь с оплатой Telegram Stars' },
+  { command: 'start', description: 'Играть' },
+  { command: 'help', description: 'Первые шаги и поддержка' },
+  { command: 'paysupport', description: 'Покупки за Stars' },
 ];
 const METHODS = new Set(['getMe', 'getWebhookInfo', 'setWebhook', 'setMyCommands', 'getMyCommands', 'setChatMenuButton', 'getChatMenuButton']);
 
@@ -80,7 +80,7 @@ export function setupPlan(env, { webhookOnly = false } = {}) {
     webhookUrl: `${origin}/api/telegram/webhook`,
     allowedUpdates: ALLOWED_UPDATES,
     preservePendingUpdates: true,
-    ...(!webhookOnly ? { menuButton: { type: 'web_app', text: 'Играть в COLONY', web_app: { url: origin } }, commands: BOT_COMMANDS } : {}),
+    ...(!webhookOnly ? { menuButton: { type: 'web_app', text: 'Играть', web_app: { url: origin } }, commands: BOT_COMMANDS } : {}),
   };
 }
 
@@ -111,9 +111,12 @@ export async function runTelegramSetup({ env = process.env, apply = false, webho
   if (!webhook.ok) throw new LaunchToolError(webhook.issues.join('\n'));
   if (!webhookOnly) {
     const menu = await call('getChatMenuButton');
-    if (menu?.type !== 'web_app' || !sameMenuUrl(menu.web_app?.url, plan.menuButton.web_app.url)) throw new LaunchToolError('Telegram menu button verification failed. Rerun telegram:setup -- --apply.');
+    if (menu?.type !== 'web_app' || menu.text !== plan.menuButton.text || !sameMenuUrl(menu.web_app?.url, plan.menuButton.web_app.url)) {
+      throw new LaunchToolError('Telegram menu button verification failed. Rerun telegram:setup -- --apply.');
+    }
     const commands = await call('getMyCommands', { scope: { type: 'all_private_chats' }, language_code: '' });
-    if (!Array.isArray(commands) || BOT_COMMANDS.some(({ command }) => !commands.some((item) => item.command === command))) {
+    if (!Array.isArray(commands) || commands.length !== BOT_COMMANDS.length ||
+      BOT_COMMANDS.some(({ command, description }, i) => commands[i]?.command !== command || commands[i]?.description !== description)) {
       throw new LaunchToolError('Telegram bot command verification failed. Rerun telegram:setup -- --apply.');
     }
   }

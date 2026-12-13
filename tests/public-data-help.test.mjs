@@ -52,7 +52,7 @@ test('private Colony bot links to help without embedding a Telegram ID or invita
   assert.match(buildBotReply({ ...msg, command: 'paysupport' }, env).text, /colonygamehelpdesk@yandex.com/);
 });
 
-test('the production bot only appends private support information and preserves launch buttons', async () => {
+test('production keeps private support details and launch buttons, adding the chat only for start and help', async () => {
   const { buildBotReply } = await load('../lib/server/bot-commands.ts');
   const app = { APP_URL: 'https://colonygame.ru', BOT_USERNAME: 'colony_city_game_bot' };
   const alternate = { ...app, BOT_USERNAME: 'colony_launch_bot' };
@@ -60,12 +60,19 @@ test('the production bot only appends private support information and preserves 
     const update = { kind: 'command', chatId: 42, privateChat: true, command, argument };
     const original = buildBotReply(update, alternate);
     const reply = buildBotReply(update, app);
-    assert.ok(reply.text.startsWith(original.text + '\n\n'));
+    if (command === 'paysupport') {
+      assert.ok(reply.text.startsWith(original.text + '\n\n'));
+      assert.deepEqual(reply.reply_markup, original.reply_markup);
+      assert.doesNotMatch(JSON.stringify(reply), /ColonyRelay/);
+    } else {
+      assert.match(reply.text, /Colony Games/);
+      assert.deepEqual(reply.reply_markup.inline_keyboard.slice(1).map(row => row.map(b => b.url)), [['https://t.me/ColonyRelay']]);
+    }
     assert.doesNotMatch(original.text, /colonygamehelpdesk|\/legal/);
     if (command === 'paysupport') assert.match(reply.text, /colonygamehelpdesk@yandex\.com/);
     else assert.match(reply.text, /https:\/\/colonygame\.ru\/legal$/);
     if (argument) assert.equal(reply.reply_markup.inline_keyboard[0][0].url, 'https://t.me/colony_city_game_bot?startapp=ref_123');
-    else assert.deepEqual(reply.reply_markup, original.reply_markup);
+    else assert.deepEqual(reply.reply_markup.inline_keyboard[0], original.reply_markup.inline_keyboard[0]);
     const group = buildBotReply({ ...update, privateChat: false }, app);
     assert.doesNotMatch(group.text, /colonygamehelpdesk|\/legal/);
   }

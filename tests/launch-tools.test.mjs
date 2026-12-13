@@ -24,7 +24,7 @@ function fakeTelegram(overrides = {}) {
   const responses = {
     getMe: { id: 123456789, is_bot: true, username: env.BOT_USERNAME, has_main_web_app: true },
     getWebhookInfo: { url: `${env.APP_URL}/api/telegram/webhook`, allowed_updates: ALLOWED_UPDATES, pending_update_count: 0 },
-    getChatMenuButton: { type: 'web_app', text: 'Играть в COLONY', web_app: { url: env.APP_URL } },
+    getChatMenuButton: { type: 'web_app', text: 'Играть', web_app: { url: env.APP_URL } },
     getMyCommands: BOT_COMMANDS,
     ...overrides,
   };
@@ -101,11 +101,17 @@ test('setup preserves pending updates and verifies webhook, private-chat command
   assert.equal(webhook.payload.drop_pending_updates, false);
   assert.equal(webhook.payload.secret_token, config().TELEGRAM_WEBHOOK_SECRET);
   assert.deepEqual(fake.calls[1].payload.scope, { type: 'all_private_chats' });
+  assert.deepEqual(fake.calls[1].payload.commands, [
+    { command: 'start', description: 'Играть' },
+    { command: 'help', description: 'Первые шаги и поддержка' },
+    { command: 'paysupport', description: 'Покупки за Stars' },
+  ]);
+  assert.equal(fake.calls[2].payload.menu_button.text, 'Играть');
   assert.ok(fake.calls.every((call) => call.signal instanceof AbortSignal && call.redirect === 'error'));
 });
 
 test('setup accepts Telegram canonicalizing an origin menu URL with a root slash', async () => {
-  const fake = fakeTelegram({ getChatMenuButton: { type: 'web_app', text: 'Играть в COLONY', web_app: { url: `${config().APP_URL}/` } } });
+  const fake = fakeTelegram({ getChatMenuButton: { type: 'web_app', text: 'Играть', web_app: { url: `${config().APP_URL}/` } } });
   const result = await runTelegramSetup({ env: config(), apply: true, fetchImpl: fake.fetchImpl });
   assert.equal(result.applied, true);
   assert.equal(fake.calls.find(call => call.method === 'setChatMenuButton').payload.menu_button.web_app.url, config().APP_URL);
@@ -119,7 +125,7 @@ test('menu URL verification still rejects a different destination, path, query, 
     'https://user:password@colony-ci.telegram.org/', 'http://colony-ci.telegram.org/',
     `${config().APP_URL}:8443/`, ` ${config().APP_URL}/`, '/game', 'not-a-url', undefined,
   ]) {
-    const fake = fakeTelegram({ getChatMenuButton: { type: 'web_app', web_app: { url } } });
+    const fake = fakeTelegram({ getChatMenuButton: { type: 'web_app', text: 'Играть', web_app: { url } } });
     await assert.rejects(runTelegramSetup({ env: config(), apply: true, fetchImpl: fake.fetchImpl }), /menu button verification failed/);
   }
 });
@@ -139,6 +145,16 @@ test('setup does not report success when Telegram reads back the wrong configura
   })) {
     const fake = fakeTelegram({ [method]: result });
     await assert.rejects(runTelegramSetup({ env: config(), apply: true, fetchImpl: fake.fetchImpl }), /Webhook URL|verification failed/);
+  }
+});
+
+test('setup rejects an old menu label or command description even with the right URLs and command names', async () => {
+  for (const overrides of [
+    { getChatMenuButton: { type: 'web_app', text: 'Открыть игру', web_app: { url: config().APP_URL } } },
+    { getMyCommands: BOT_COMMANDS.map(item => item.command === 'start' ? { ...item, description: 'Открыть игру' } : item) },
+  ]) {
+    const fake = fakeTelegram(overrides);
+    await assert.rejects(runTelegramSetup({ env: config(), apply: true, fetchImpl: fake.fetchImpl }), /verification failed/);
   }
 });
 

@@ -817,16 +817,16 @@ export default function Home() {
   }
 
   function shareCity() {
-    void shareLink(playerStartParam('city', game?.userId), 'Посмотри мою колонию в COLONY');
+    void shareLink(playerStartParam('city', game?.userId), 'Загляни в мою колонию. Куда бы ты поставил следующий цех?');
   }
 
   function shareReferral() {
-    void shareLink(playerStartParam('ref', game?.userId), 'Я строю колонию в COLONY. Забирай свою');
+    void shareLink(playerStartParam('ref', game?.userId), 'Строю город на Луне в Colony Games. Полетишь со мной?');
   }
 
   function shareAlliance() {
     const code = game?.alliance?.alliance?.code;
-    void shareLink(typeof code === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(code) ? `ally_${code}` : undefined, `Вступай в наш альянс «${game?.alliance?.alliance?.name}» в COLONY`);
+    void shareLink(typeof code === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(code) ? `ally_${code}` : undefined, `Вступай в наш альянс «${game?.alliance?.alliance?.name}» в Colony Games`);
   }
 
   function openSiteCatalog(kind: 'build' | 'decor') {
@@ -1021,7 +1021,7 @@ export default function Home() {
       <div className="betaMark">COLONY · v{APP_VERSION}</div>
       <h1>{phase === 'loading' ? 'Подключаем Telegram…' : phase === 'outside' ? 'Ваша колония в Telegram' : 'Не удалось подключить Telegram'}</h1>
       <p>{phase === 'loading' ? 'Проверяем запуск приложения. Это займёт несколько секунд.' : phase === 'outside' ? 'Построй производственный город: добывай ресурсы, выпускай детали, торгуй и открывай технологии. Войди через приложение в Telegram, чтобы сохранить свою колонию.' : 'Проверьте подключение к интернету и попробуйте снова. Если эта страница открыта в браузере, перейдите в бота.'}</p>
-      {phase !== 'loading' && <><PublicAccessNotice />{botLink ? <a className="action launchLink" href={botLink}>Открыть COLONY в Telegram</a> : <p>Откройте приложение через бота, который прислал вам приглашение.</p>}<button className="action secondary" onClick={retry}>Попробовать снова</button></>}
+      {phase !== 'loading' && <><PublicAccessNotice />{botLink ? <a className="action launchLink" href={botLink}>Играть в Telegram</a> : <p>Откройте приложение через бота, который прислал вам приглашение.</p>}<button className="action secondary" onClick={retry}>Попробовать снова</button></>}
       <SupportContact />
     </section></main>;
   }

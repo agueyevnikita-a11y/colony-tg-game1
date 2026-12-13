@@ -31,6 +31,34 @@ test('bot commands support mentions, preserve start arguments, and ignore other 
   assert.equal(referral.reply_markup.inline_keyboard[0][0].url, 'https://t.me/colony_launch_bot?startapp=ref_123');
 });
 
+test('Colony Games keeps the players chat out of other bots, group replies and payment support', () => {
+  const bot = { ...env, BOT_USERNAME: 'colony_city_game_bot', SUPPORT_URL: 'https://t.me/colony_support' };
+  for (const text of ['/start', '/start ref_123', '/help']) {
+    for (const other of [env, { APP_URL: env.APP_URL }, { ...env, NEXT_PUBLIC_BOT_USERNAME: bot.BOT_USERNAME }]) {
+      const reply = buildBotReply(parseBotUpdate(message({ text })), other);
+      assert.equal(reply.reply_markup.inline_keyboard.length, 1);
+      assert.doesNotMatch(JSON.stringify(reply), /ColonyRelay|Ретранслятор|Colony Games|colonygamehelpdesk|ColonyHelpBot/);
+    }
+    const group = buildBotReply(parseBotUpdate(message({ text }, { id: -42, type: 'supergroup' })), bot);
+    assert.deepEqual(group.reply_markup.inline_keyboard, [[{ text: 'Открыть бота', url: 'https://t.me/colony_city_game_bot?start=launch' }]]);
+    assert.doesNotMatch(JSON.stringify(group), /ColonyRelay|colonygamehelpdesk|ColonyHelpBot|COLONY|КОЛОНИЯ|—/);
+  }
+  const command = parseBotUpdate(message({ text: '/paysupport' }));
+  const support = buildBotReply(command, bot);
+  assert.equal(support.reply_markup.inline_keyboard.length, 2);
+  assert.equal(support.reply_markup.inline_keyboard[1][0].url, bot.SUPPORT_URL);
+  assert.doesNotMatch(JSON.stringify(support), /ColonyRelay|Ретранслятор/);
+  for (const SUPPORT_URL of [undefined, 'https://t.me/ColonyHelpBot?start=game', 'https://t.me/colonyrelay']) {
+    const fallback = buildBotReply(command, { ...bot, SUPPORT_URL });
+    assert.equal(fallback.reply_markup.inline_keyboard.length, 1);
+    assert.equal(fallback.reply_markup.inline_keyboard[0][0].text, 'Играть');
+    assert.match(fallback.text, /Обратная связь.*Платёж/);
+    assert.match(fallback.text, /Проверить покупки/);
+    assert.match(fallback.text, /colonygamehelpdesk@yandex\.com/);
+    assert.doesNotMatch(JSON.stringify(fallback), /ColonyHelpBot|ColonyRelay|COLONY|КОЛОНИЯ|—/);
+  }
+});
+
 test('payment support is private and has an in-app fallback', () => {
   const command = parseBotUpdate(message({ text: '/paysupport' }));
   assert.match(buildBotReply(command, env).text, /Обратная связь/);
@@ -186,7 +214,7 @@ test('actual webhook rejects unauthenticated and malformed updates without DB or
 test('actual webhook returns executable command replies even when outbound Telegram API is unavailable', async t => {
   setup(t);
   state.apiFailure = true;
-  for (const [command, text] of [['start', /Добро пожаловать/], ['help', /Как играть|COLONY — игра/], ['paysupport', /Помощь с покупками Telegram Stars/]]) {
+  for (const [command, text] of [['start', /Добро пожаловать/], ['help', /Как играть/], ['paysupport', /Покупки за Telegram Stars/]]) {
     const response = await POST(request(message({ text: `/${command}` })));
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /^application\/json\b/);
@@ -194,12 +222,52 @@ test('actual webhook returns executable command replies even when outbound Teleg
     assert.equal(body.method, 'sendMessage');
     assert.equal(body.chat_id, 42);
     assert.match(body.text, text);
+    assert.equal(body.reply_markup.inline_keyboard[0][0].text, 'Играть');
+    assert.doesNotMatch(body.text, /COLONY|КОЛОНИЯ|—/);
     assert.equal(body.reply_markup.inline_keyboard[0][0].web_app.url, 'https://colony.app/');
     assert.doesNotMatch(JSON.stringify(body), /test-only-token|test-only-secret/);
   }
   assert.equal(state.queries.length, 0);
   assert.equal(state.api.length, 0);
   assert.equal(state.errors.length, 0);
+});
+
+test('Colony Games private webhook replies keep launch arguments above the players chat', async t => {
+  setup(t);
+  const launch = { text: 'Играть' };
+  const relay = { text: '📡 Ретранслятор · Чат игроков', url: 'https://t.me/ColonyRelay' };
+  for (const username of ['Colony_City_Game_Bot', 'colony_city_game_bot']) {
+    process.env.BOT_USERNAME = username;
+    for (const text of ['/start', '/start ref_123', '/start ally_B-42', '/help']) {
+      const reply = await (await POST(request(message({ text })))).json();
+      assert.equal(reply.method, 'sendMessage');
+      const argument = text.split(' ')[1];
+      const button = argument
+        ? { ...launch, url: `https://t.me/${username}?startapp=${argument}` }
+        : { ...launch, web_app: { url: 'https://colony.app/' } };
+      assert.deepEqual(reply.reply_markup.inline_keyboard, [[button], [relay]]);
+      assert.equal(reply.link_preview_options.is_disabled, true);
+      assert.match(reply.text, /Colony Games/);
+      assert.match(reply.text, /@ColonyRelay/);
+      assert.match(reply.text, /colonygamehelpdesk@yandex\.com/);
+      assert.match(reply.text, /Данные игрока и закрытие аккаунта\nhttps:\/\/colony\.app\/legal$/);
+      assert.doesNotMatch(reply.text, /COLONY|КОЛОНИЯ|—|ColonyHelpBot|ref_123|ally_B-42/);
+      assert.match(reply.text, /\/paysupport/);
+      if (text === '/help') {
+        assert.match(reply.text, /уведомлен/);
+        assert.match(reply.text, /Обратная связь/);
+        assert.match(reply.text, /\/start/);
+      } else {
+        assert.match(reply.text, /«Играть»/);
+        assert.match(reply.text, /закрытый тест.*код приглашения/);
+        assert.match(reply.text, /обучени/);
+        assert.match(reply.text, /Прогресс/);
+        assert.match(reply.text, /\/help/);
+      }
+    }
+  }
+  assert.equal(state.api.length, 0);
+  assert.equal(state.queries.length, 0);
 });
 
 test('actual webhook persists only verified service-message consent', async t => {

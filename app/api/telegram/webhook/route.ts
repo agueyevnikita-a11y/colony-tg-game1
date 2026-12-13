@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       await callTelegramApi(token, 'answerPreCheckoutQuery', {
         pre_checkout_query_id: query.id,
         ok: valid,
-        ...(valid ? {} : { error_message: 'Платёж не прошёл проверку. Откройте магазин и попробуйте снова. Помощь: /paysupport.' }),
+        ...(valid ? {} : { error_message: 'Платёж не прошёл проверку. Открой магазин и попробуй снова. Если нужна помощь, напиши /paysupport.' }),
       });
       return NextResponse.json({ ok: true });
     }

@@ -35,7 +35,9 @@ export async function enqueueNotification(
 }
 
 export function notificationText(kind: NotificationKind, payload: any) {
-  if (kind === 'building_ready') return `🏗️ ${payload?.name ?? 'Строительство'} завершено. Колония ждёт твоих новых приказов.`;
-  if (kind === 'research_ready') return `🧪 Исследование «${payload?.name ?? 'технология'}» завершено. Новый эффект уже активен.`;
-  return `🚀 Экспедиция «${payload?.name ?? 'экспедиция'}» вернулась. Забери результат и проверь события.`;
+  const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
+  if (kind === 'building_ready') return name ? `🏗️ «${name}» уже в строю.` : '🏗️ Строители закончили работу.';
+  const title = name ? ` «${name}»` : '';
+  if (kind === 'research_ready') return `🧪 Исследование${title} завершено.`;
+  return `🚀 Экспедиция${title} вернулась. Загляни за добычей.`;
 }

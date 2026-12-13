@@ -108,39 +108,71 @@ function publicHttpsUrl(raw: string | undefined, originOnly = false) {
   } catch { return; }
 }
 
+const supportEmail = 'colonygamehelpdesk@yandex.com';
+const playersChat = 'ColonyRelay';
+const colonyGamesReplies = {
+  start: `Камрад, как назовём город?
+
+В Colony Games сейчас закрытый тест. Для первого входа нужен код приглашения.
+
+Жми «Играть», введи код и пройди обучение. Прогресс сохранится в твоём аккаунте Telegram.
+
+/help Первые шаги
+/paysupport Покупки за Stars`,
+  help: `Первые шаги в Colony Games
+
+Открой «Город». Поставь литейный цех рядом с шахтой, чтобы тратить меньше руды, или с электростанцией, чтобы экономить энергию. По диагонали бонус не действует.
+
+Выбери соседнее здание в меню «Цеха» → «Режим и связи».
+
+В разделе «Связи» → «Настройки» можно включить уведомления и написать нам через форму «Обратная связь».
+
+/start Вернуться в игру
+/paysupport Покупки за Stars`,
+};
+
+const defaultReplies = {
+  start: 'Добро пожаловать! Нажми «Играть», назови колонию и пройди обучение. Прогресс привязан к твоему аккаунту Telegram.\n\n/help Первые шаги\n/paysupport Покупки за Stars',
+  help: 'Как играть\n\nНажми «Играть» и следуй подсказкам в городе. Уведомления и форма «Обратная связь» находятся в разделе «Связи» → «Настройки».\n\n/start Вернуться в игру\n/paysupport Покупки за Stars',
+};
+
 type Button = { text: string; web_app: { url: string } } | { text: string; url: string };
 export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, env: NodeJS.ProcessEnv = process.env) {
   const username = botUsername(env);
   if (!update.privateChat) {
     return {
       chat_id: update.chatId,
-      text: 'Откройте личный чат с ботом COLONY: там можно запустить игру и обратиться в поддержку.',
+      text: 'Открой личный чат с ботом, чтобы поиграть или получить помощь.',
       ...(username ? { reply_markup: { inline_keyboard: [[{ text: 'Открыть бота', url: `https://t.me/${username}?start=launch` }]] } } : {}),
     };
   }
   const appUrl = publicHttpsUrl(env.APP_URL, true);
   if (!appUrl) throw new Error('APP_URL must be a public HTTPS origin');
-  const colonyBot = username?.toLowerCase() === 'colony_city_game_bot';
-  const info = colonyBot ? `\n\nДанные игрока и закрытие аккаунта — ${new URL('/legal', appUrl).href}` : '';
+  const colonyGames = username?.toLowerCase() === 'colony_city_game_bot';
   // Preserve referral and invitation arguments when /start opens the Mini App.
-  if (update.command === 'start' && update.argument && /^[A-Za-z0-9_-]{1,512}$/.test(update.argument) && username) {
-    const url = `https://t.me/${username}?startapp=${encodeURIComponent(update.argument)}`;
-    return { chat_id: update.chatId, text: welcomeText + info, reply_markup: { inline_keyboard: [[{ text: 'Открыть COLONY', url }]] } };
-  }
-  const buttons: Button[][] = [[{ text: 'Открыть COLONY', web_app: { url: appUrl.toString() } }]];
-  let text = update.command === 'start' ? welcomeText :
-    'COLONY — игра о развитии колонии. Стройте здания, собирайте ресурсы, изучайте технологии и отправляйте экспедиции.\n\nНажмите «Открыть COLONY». Прогресс привязан к вашему Telegram-аккаунту. Уведомления включаются в настройках игры.\n\n/start — открыть игру\n/help — помощь\n/paysupport — помощь с покупками Stars';
+  const launch: Button = update.command === 'start' && update.argument && /^[A-Za-z0-9_-]{1,512}$/.test(update.argument) && username
+    ? { text: 'Играть', url: `https://t.me/${username}?startapp=${encodeURIComponent(update.argument)}` }
+    : { text: 'Играть', web_app: { url: appUrl.toString() } };
+  const buttons: Button[][] = [[launch]];
+  let text: string;
   if (update.command === 'paysupport') {
     const supportUrl = publicHttpsUrl(env.SUPPORT_URL);
     if (env.SUPPORT_URL && !supportUrl) throw new Error('SUPPORT_URL must be a public HTTPS URL');
-    text = 'Помощь с покупками Telegram Stars\n\nЕсли оплата прошла, а покупка не появилась, откройте магазин и нажмите «Проверить покупки». Если это не помогло, обратитесь в поддержку: укажите дату, товар и идентификатор платежа из чека Telegram.';
-    if (supportUrl) buttons.push([{ text: 'Поддержка покупок', url: supportUrl.toString() }]);
-    else text += '\n\nВ игре откройте «Обратная связь», выберите категорию «Платёж» и отправьте описание проблемы.';
-    if (colonyBot) text += '\n\nЕсли магазин или игра недоступны, напишите на colonygamehelpdesk@yandex.com. Не отправляйте пароли и коды входа.';
+    text = 'Покупки за Telegram Stars\n\nЗвёзды списались, а покупка не появилась? Нажми «Проверить покупки» в магазине.';
+    // Keep receipts out of the public chat and the as-yet unverified support bot.
+    if (supportUrl && !(colonyGames && /ColonyRelay|ColonyHelpBot/i.test(supportUrl.href))) {
+      buttons.push([{ text: 'Помощь с покупкой', url: supportUrl.href }]);
+      text += '\n\nЕсли проверка недоступна или не помогла, нажми «Помощь с покупкой».';
+    } else {
+      text += '\n\nЕсли проверка недоступна или не помогла, открой «Связи» → «Настройки» → «Обратная связь» и выбери «Платёж».';
+    }
+    text += ' Укажи дату, товар и номер платежа из чека Telegram.';
+    if (colonyGames) text += `\n\nЕсли игра не открывается, напиши на ${supportEmail}. Пароли и коды входа никому не отправляй.`;
+  } else if (colonyGames) {
+    buttons.push([{ text: '📡 Ретранслятор · Чат игроков', url: `https://t.me/${playersChat}` }]);
+    text = `${colonyGamesReplies[update.command]}\n\nСоветы и поиск альянса в @${playersChat}\nНужна помощь? Пиши на ${supportEmail}\n\nДанные игрока и закрытие аккаунта\n${new URL('/legal', appUrl).href}`;
   } else {
-    text += info;
+    text = defaultReplies[update.command];
   }
-  return { chat_id: update.chatId, text, reply_markup: { inline_keyboard: buttons } };
+  return { chat_id: update.chatId, text, link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: buttons } };
 }
-
-const welcomeText = 'Добро пожаловать в COLONY!\n\nПостройте свою колонию, развивайте производство и исследуйте новые территории. Начните с короткого обучения — прогресс сохраняется в вашем Telegram-аккаунте.\n\nНажмите «Открыть COLONY», чтобы начать.\n/help — помощь · /paysupport — поддержка покупок';

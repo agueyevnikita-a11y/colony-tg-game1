@@ -23,14 +23,16 @@ const stubs = moduleUrl(`
     globalThis.__starsFixture.prepare(parts.join('?')).all(...values);
   sql.begin = callback => callback(sql);
   const unexpected = () => { throw new Error('Unexpected side effect'); };
-  export const permanentProductOwned = unexpected, logErrorEvent = unexpected;
+  export const logErrorEvent = unexpected;
   export const lockAccountIdentity = unexpected, readAccountCase = unexpected, isClosedCase = unexpected;
   export const fulfillPurchase = unexpected, markRefundedPurchase = unexpected;
 `);
 const common = { 'next/server': stubs, '@/lib/server/db': stubs };
+const config = compile('../lib/game/config.ts');
 const { POST: invoice } = await import(compile('../app/api/payments/invoice/route.ts', {
-  ...common, '@/lib/server/telegram-auth': stubs, '@/lib/server/game': stubs, '@/lib/game/product-ownership': stubs,
-  '@/lib/game/config': compile('../lib/game/config.ts'),
+  ...common, '@/lib/server/telegram-auth': stubs, '@/lib/server/game': stubs,
+  '@/lib/game/product-ownership': compile('../lib/game/product-ownership.ts', { './config': config }),
+  '@/lib/game/config': config,
   '@/lib/server/feature-flags': compile('../lib/server/feature-flags.ts'),
 }));
 const { POST: webhook } = await import(compile('../app/api/telegram/webhook/route.ts', {
@@ -54,6 +56,7 @@ test('Stars gates reject new and outstanding invoices when the shop or the payer
   Object.assign(process.env, { BOT_TOKEN: 'fixture-token', TELEGRAM_WEBHOOK_SECRET: 'fixture-secret' });
   db.exec(`
     CREATE TABLE users(id TEXT PRIMARY KEY, telegram_id INTEGER);
+    CREATE TABLE user_cosmetics(user_id TEXT, cosmetic_id TEXT, expires_at TEXT);
     CREATE TABLE purchases(id INTEGER PRIMARY KEY, user_id TEXT, product_id TEXT, stars_paid INTEGER,
       invoice_payload TEXT UNIQUE, status TEXT DEFAULT 'created');
     CREATE TABLE feature_flags(flag_key TEXT PRIMARY KEY, enabled INTEGER, rollout_percent INTEGER);
@@ -71,8 +74,8 @@ test('Stars gates reject new and outstanding invoices when the shop or the payer
     return Response.json({ ok: true, result: 'fixture' });
   });
 
-  const create = () => invoice(new Request('https://example.test/invoice', {
-    method: 'POST', body: JSON.stringify({ productId: 'premium_30d' }),
+  const create = (productId = 'premium_30d') => invoice(new Request('https://example.test/invoice', {
+    method: 'POST', body: JSON.stringify({ productId }),
   }));
   assert.equal((await create()).status, 200);
   const query = { id: 'payment', from: { id: 42 }, currency: 'XTR', total_amount: 199, invoice_payload: invoices[0].payload };
@@ -85,7 +88,7 @@ test('Stars gates reject new and outstanding invoices when the shop or the payer
     assert.equal(answers.length, 1);
     const answer = answers.pop();
     assert.equal(answer.ok, expected);
-    if (!expected) assert.match(answer.error_message, /\/paysupport/);
+    if (!expected) assert.match(answer.error_message, /Открой магазин.*\/paysupport/);
   }
   await check(true);
   for (const change of [
@@ -101,4 +104,25 @@ test('Stars gates reject new and outstanding invoices when the shop or the payer
     assert.equal(invoices.length, 1, change);
     assert.equal(db.prepare('SELECT count(*) AS n FROM purchases').get().n, 1, change);
   }
+
+  await t.test('each Telegram invoice keeps its original product, Stars price and payment payload', async () => {
+    db.exec("INSERT INTO feature_flags VALUES ('stars_shop',1,100); DELETE FROM feature_flag_overrides");
+    const { PRODUCTS } = await import(config);
+    for (const [id, product] of Object.entries(PRODUCTS)) {
+      if (id !== 'premium_30d') assert.equal((await create(id)).status, 200);
+      const bill = invoices.find(item => item.payload.startsWith('shop:' + id + ':'));
+      assert.equal(bill.currency, 'XTR');
+      assert.equal(bill.prices.length, 1);
+      assert.equal(bill.prices[0].amount, product.stars);
+      assert.equal(db.prepare('SELECT invoice_payload FROM purchases WHERE product_id=?').get(id).invoice_payload, bill.payload);
+      assert.notEqual(bill.title, bill.prices[0].label);
+      assert.ok(bill.title.length <= 32);
+      for (const text of [bill.title, bill.description, bill.prices[0].label]) {
+        assert.match(text, /[А-Яа-яЁё]/);
+        assert.doesNotMatch(text, /COLONY|—/);
+      }
+    }
+    assert.equal(invoices[0].title, 'Premium на ' + PRODUCTS.premium_30d.days + ' дней');
+    assert.match(invoices[0].description, /Без автопродления/);
+  });
 });

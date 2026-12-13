@@ -129,13 +129,28 @@ test('a disabled run can resume after re-enabling without losing or sending the 
   assert.deepEqual(await response.json(), { ok: true, processed: 1, sent: 1, skipped: 0, failed: 0 });
   assert.equal(state.api.length, 1);
   assert.equal(state.api[0].body.chat_id, 42);
-  assert.match(state.api[0].body.text, /Шахта/);
-  assert.equal(state.api[0].body.reply_markup.inline_keyboard[0][0].url, 'https://t.me/colony_test_bot?startapp');
+  assert.equal(state.api[0].body.text, '🏗️ «Шахта» уже в строю.');
+  assert.deepEqual(state.api[0].body.reply_markup.inline_keyboard, [[{ text: 'Играть', url: 'https://t.me/colony_test_bot?startapp' }]]);
   assert.equal(state.jobs[0].sent_at, 'sent');
   assert.equal(state.jobs[0].processing_at, null);
   const repeated = await POST(request());
   assert.equal((await repeated.json()).processed, 0);
   assert.equal(state.api.length, 1);
+});
+
+test('Telegram notifications read naturally with and without a title', async t => {
+  setup(t);
+  const examples = [
+    ['building_ready', 'Центр колонии ур. 2', '🏗️ «Центр колонии ур. 2» уже в строю.'],
+    ['building_ready', undefined, '🏗️ Строители закончили работу.'],
+    ['research_ready', 'Адаптивная добыча', '🧪 Исследование «Адаптивная добыча» завершено.'],
+    ['research_ready', null, '🧪 Исследование завершено.'],
+    ['expedition_ready', 'Дальний сигнал', '🚀 Экспедиция «Дальний сигнал» вернулась. Загляни за добычей.'],
+    ['expedition_ready', '  ', '🚀 Экспедиция вернулась. Загляни за добычей.'],
+  ];
+  state.jobs = examples.map(([kind, name], i) => pendingJob({ id: 'notice-' + i, kind, payload: { name } }));
+  assert.equal((await POST(request())).status, 200);
+  assert.deepEqual(state.api.map(call => call.body.text), examples.map(example => example[2]));
 });
 
 test('enabled cron still respects the player permission and cancellation behavior', async t => {
