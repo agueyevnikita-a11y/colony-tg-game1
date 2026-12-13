@@ -73,6 +73,60 @@ test('tutorial remains playable across foundry modes, connections, batch sizes a
   }
 });
 
+test('trade clock tracks paid cycles, and a full-stock shipment settles exactly once across batches', async () => {
+  const { getState, call, advance, smelt } = await reachBase({ hubWait: 45 });
+  const sell = contractId => call('contracts/complete', { contractId });
+  const initial = getState();
+  assert.equal(initial.supplyProjects.unlocked, false);
+  const oldParts = initial.contracts.find(order => order.resource === 'parts');
+  await assert.rejects(sell(oldParts.id), /Не хватает/);
+  assert.equal(getState(), initial);
+  await smelt(2);
+  advance(1);
+  const ticking = getState().state;
+  assert.equal(Date.parse(ticking.last_tick_at), Date.parse(initial.state.last_tick_at) + 1000);
+  assert.ok(Math.abs(ticking.passive_carry.ore - (initial.state.passive_carry.ore + 120 / hour)) < 1e-9);
+  advance((Date.parse(oldParts.expires_at) - Date.parse(ticking.last_tick_at)) / 1000);
+  const batch = getState();
+  await assert.rejects(sell(oldParts.id), /недоступен/);
+  assert.equal(getState(), batch);
+  const order = batch.contracts.find(item => item.resource === 'parts');
+  assert.equal(batch.state.parts, order.amount);
+  const receipt = { contractId: order.id, resource: 'parts', amount: order.amount, credits: order.credit_reward };
+  const [first, retry] = await Promise.all([sell(order.id), sell(order.id)]);
+  assert.deepEqual(first.result, receipt);
+  assert.deepEqual(retry.result, receipt);
+  assert.deepEqual(getState().state, { ...batch.state, parts: 0, credits: batch.state.credits + receipt.credits });
+  assert.equal(getState().stats.contracts_completed, batch.stats.contracts_completed + 1);
+  assert.equal(getState().contracts.length, 2);
+  first.result.credits = 0;
+  advance(6 * hour);
+  const refreshed = getState();
+  assert.deepEqual((await sell(order.id)).result, receipt);
+  assert.equal(getState().state, refreshed.state);
+  assert.equal(getState().contracts.length, 3);
+  assert.equal(getState().stats.contracts_completed, refreshed.stats.contracts_completed);
+});
+
+test('a hub upgrade blocks pending contracts, not a retry of the tutorial receipt', async () => {
+  const { getState, call, advance, smelt } = await reachBase();
+  const sell = contractId => call('contracts/complete', { contractId });
+  const pending = getState().contracts.find(order => order.resource === 'ore');
+  await smelt(2);
+  advance(3 * hour);
+  const upgrade = await call('building/upgrade', { buildingId: 'Building-trade_hub' });
+  const paused = getState();
+  assert.equal(paused.contractsInfo.enabled, false);
+  assert.ok(paused.state.ore >= pending.amount);
+  await assert.rejects(sell(pending.id), /активный торговый узел/);
+  assert.deepEqual((await sell('contract-0')).result, { contractId: 'contract-0', resource: 'ore', amount: 310, credits: 874 });
+  assert.equal(getState(), paused);
+  advance(upgrade.result.seconds);
+  const before = getState().state;
+  await sell(pending.id);
+  assert.deepEqual(getState().state, { ...before, ore: before.ore - pending.amount, credits: before.credits + pending.credit_reward });
+});
+
 async function startLab() {
   const demo = await reachBase();
   const { advance, smelt, build, getState } = demo;

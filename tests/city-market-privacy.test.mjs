@@ -197,10 +197,12 @@ test('market UI does not resurrect Telegram name fallback from an old payload', 
     export const GameIcon = () => null;
     export const GameAmount = ({ children }) => createElement('span', null, children);
     export const MechanicGuide = () => null;
+    export const MarketGoal = () => null, MarketGoalFill = () => null, MarketGoalImpact = () => null;
     export const durationText = () => '';
   `);
   const { MarketPanel } = await import(await compile('../components/MarketPanel.tsx', {
     react: reactUrl, '@/components/GameIcon': uiShim, '@/components/MechanicGuide': uiShim,
+    '@/components/MarketGoal': uiShim,
     '@/lib/game/format': uiShim, '@/lib/game/market': marketRulesUrl,
   }, { jsx: true }));
   const markup = renderToStaticMarkup(createElement(MarketPanel, {

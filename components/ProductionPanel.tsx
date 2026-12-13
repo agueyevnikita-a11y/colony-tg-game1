@@ -41,6 +41,8 @@ type Props = {
   feedback?: ReactNode;
   supplyGoal?: { projectKey: string; name: string; stageName: string; requiredParts: number; ready: boolean; completed: boolean };
   onSupplyProjects?: () => void;
+  contractGoal?: { requiredParts: number; credits: number; deadline: number };
+  onContracts?: () => void;
   onLabGoal?: () => void;
   storyGoal?: SignalGoal;
   onStoryGoal?: () => void;
@@ -249,11 +251,12 @@ export function ProductionPanel(props: Props) {
   const storageShortfall = storage ? Math.max(0, storage.storedParts + queuedParts + quote.parts - storage.capacity) : 0;
   // Keep the map's selected goal when a logistics project is also available.
   const supplyGoal = (props.onLabGoal || props.storyGoal) && props.goalFocus === 'research' ? undefined : props.supplyGoal;
-  const storyGoal = !supplyGoal ? props.storyGoal : undefined;
-  const labCost = !storyGoal && !supplyGoal && props.onLabGoal ? BUILDINGS.research_lab.baseBuildCost : null;
+  const contract = props.contractGoal && props.contractGoal.deadline > now ? props.contractGoal : undefined;
+  const storyGoal = !props.onContracts && !supplyGoal ? props.storyGoal : undefined;
+  const labCost = !props.onContracts && !storyGoal && !supplyGoal && props.onLabGoal ? BUILDINGS.research_lab.baseBuildCost : null;
   const goalCost = storyGoal?.cost ?? labCost;
   const forResearch = storyGoal?.kind === 'research';
-  const goalParts = supplyGoal?.requiredParts ?? goalCost?.parts;
+  const goalParts = contract?.requiredParts ?? supplyGoal?.requiredParts ?? goalCost?.parts;
   const stockedParts = Math.floor(Number(props.resources.parts));
   const supplyPlan = goalParts !== undefined && knownQueue && Number.isSafeInteger(stockedParts) && stockedParts >= 0
     ? supplyProductionPlan({ requiredParts: goalParts, currentParts: stockedParts,
@@ -323,6 +326,13 @@ export function ProductionPanel(props: Props) {
       <h2 id={`${panelId}-title`}><GameIcon name="foundry" size={22} /> Производство</h2>
       {foundries.length > 1 && <span className="productionBadge">{foundries.length} {inflect(foundries.length, 'цех', 'цеха', 'цехов')}</span>}
     </div>
+    {props.onContracts && <div className="productionSupplyHeading" data-contract-preparation>
+      <GameIcon name="contracts" size={20} />
+      <div><strong>{contract ? 'Поставка деталей' : 'Заказ больше недоступен'}</strong>
+        {contract && <small>За всю партию {number(contract.credits)} кредитов · осталось {duration((contract.deadline - now) / 1000)}</small>}
+      </div>
+      <button type="button" className="miniButton" disabled={locked} onClick={props.onContracts}>К контрактам</button>
+    </div>}
     {supplyPlan && <div className="productionSupplyGoal" data-production-supply-goal={supplyGoal ? true : undefined} data-production-lab-goal={labCost ? true : undefined}>
       {goalCost && <div className="productionSupplyHeading" data-story-goal={storyGoal?.kind}>
         <GameIcon name={storyGoal && !forResearch ? 'build' : 'research'} size={20} />
@@ -335,7 +345,7 @@ export function ProductionPanel(props: Props) {
       {supplyGoal?.completed ? <p>Проект завершён.</p>
         : supplyGoal?.ready ? <p>Награда за поставку готова.</p>
           : supplyPlan.requiredParts === 0 ? <p>Детали доставлены. Проверь руду и энергию.</p> : <>
-            <div className="productionSupplyNumbers"><span>{forResearch ? 'Для исследования' : goalCost ? 'Для стройки' : 'Для поставки'} <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
+            <div className="productionSupplyNumbers"><span>{contract ? 'Для контракта' : forResearch ? 'Для исследования' : goalCost ? 'Для стройки' : 'Для поставки'} <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
             {supplyPlan.missingParts === 0 ? <p>{supplyPlan.stockParts >= supplyPlan.requiredParts ? 'Деталей на складе хватает.' : 'Хватит после выдачи всех очередей. Проверь место на складе.'}</p>
               : !selected || !isActive ? <p>Для расчёта нужен работающий цех.</p>
                 : !freeSlots ? <p>Для новой партии нужно место в очереди.</p>
@@ -497,6 +507,9 @@ export function ProductionPanel(props: Props) {
           </div>
           <p className="productionTiming"><GameIcon name="clock" size={16} /><span><strong>{duration(quote.seconds)} работы</strong>
             {Number.isFinite(batchEnd) && <small>Готовность ≈ {finishTime(batchEnd, now)}{queueEnd > now ? ' с учётом очереди' : ''}</small>}</span></p>
+          {contract && batchEnd >= contract.deadline && <p role="status" className="productionStorage isBlocked">
+            К концу заказа эта партия ещё не будет готова. Проверь число циклов и очередь.
+          </p>}
           {showImpact && supplyPlan && <p className="productionImpact" aria-live="polite">
             <strong>{storyGoal?.name ?? BUILDINGS.research_lab.name}</strong>
             После запуска останется {number(oreAfter)} руды. {orderGap > 0 && <em>На стройку не хватит {number(orderGap)} руды. </em>}

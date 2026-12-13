@@ -189,7 +189,7 @@ export default function Home() {
   const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('contracts');
   const [supplyFocus, setSupplyFocus] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
   const linkRequestId = useRef(0);
-  const [workshopTarget, setWorkshopTarget] = useState<{ owner: string; id: string } | null>(null);
+  const [workshopTarget, setWorkshopTarget] = useState<{ owner: string; id: string; contract?: boolean } | null>(null);
   const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number; cycles?: number } | null>(null);
   const [requestedProductionQueue, setRequestedProductionQueue] = useState<{ owner: string; buildingId: string; requestId: number } | null>(null);
   const productionQueueVersion = useRef(0);
@@ -1109,7 +1109,14 @@ export default function Home() {
     ? signalPlan({ buildings: game.buildings ?? [], research: game.research, development: flightProgress, pinnedKey: plannedResearchKey, now: Date.now() })
     : undefined;
   const storyGoal = story?.workshopGoal;
-  const directGoal = workshopTarget?.owner === planOwner && workshopTarget.id === comparison.targetId
+  const tradeGoals = game.tutorial?.completed && (game.supplyProjects?.unlocked ||
+    (!marketLocked && game.unlocks?.market?.unlocked && !story?.contractGoal))
+    ? comparison.targets : undefined;
+  const tradeTarget = tradeGoals?.find(item => item.id === comparison.targetId);
+  const preparingContract = workshopTarget?.owner === planOwner && workshopTarget.contract;
+  const workshopOffer = preparingContract && game.contractsInfo?.enabled
+    ? game.contracts?.find((item: any) => item.id === workshopTarget.id && item.resource === 'parts') : null;
+  const directGoal = workshopTarget?.owner === planOwner && !workshopTarget.contract && workshopTarget.id === comparison.targetId
     ? comparison.targets.find(item => item.id === workshopTarget.id) : undefined;
   const workshop = {
     buildings: game.buildings ?? [], resources: s, jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
@@ -1397,7 +1404,10 @@ export default function Home() {
           resourceRates={productionResourceRates}
           unlockedRecipes={game.production?.unlockedRecipes ?? ['standard_alloy']}
           recipesEnabled={game.production?.recipesEnabled}
-          supplyGoal={selectedSupply && game.supplyProjects?.available && (game.supplyProjects?.unlocked || selectedSupply.started) ? {
+          contractGoal={workshopOffer ? { requiredParts: Number(workshopOffer.amount), credits: Number(workshopOffer.credit_reward),
+            deadline: Date.parse(workshopOffer.expires_at) } : undefined}
+          onContracts={preparingContract ? () => navigateGuide('contracts') : undefined}
+          supplyGoal={!preparingContract && selectedSupply && game.supplyProjects?.available && (game.supplyProjects?.unlocked || selectedSupply.started) ? {
             projectKey: selectedSupply.id, name: selectedSupply.name,
             stageName: selectedSupply.stages[selectedSupply.stageIndex]?.name ?? 'Проект завершён',
             requiredParts: selectedSupply.remaining.parts, ready: selectedSupply.ready, completed: selectedSupply.completed,
@@ -1444,6 +1454,7 @@ export default function Home() {
           onSelectProject={key => { cargo.cancel(); chooseSupplyProject(key); }} busy={busy}
           game={game} cargoDraft={cargo.cargoDraft} onReturnToCargo={() => { cargo.resume(); navigateGuide('expeditions'); }}
           {...comparison} targets={game.supplyProjects?.unlocked ? comparison.targets : undefined} onOpenTarget={openSupplyTarget}
+          onContracts={() => navigateGuide('contracts')}
           onAddress={hasAddress ? () => navigateGuide('address') : undefined}
           onJournal={stationStory ? () => navigateGuide('station') : undefined}
           onAction={async body => {
@@ -1461,6 +1472,14 @@ export default function Home() {
           onOpenCollection={game.offlineDemo ? undefined : () => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>
         <div hidden={supplyView !== 'contracts'}><ContractsPanel key={planOwner}
+          {...comparison} targets={tradeGoals} game={game} onOpenTarget={openSupplyTarget}
+          onPlan={game.supplyProjects?.unlocked ? () => navigateGuide('supply_picker') : undefined}
+          onMarket={!game.offlineDemo && !marketLocked && game.flags?.market !== false
+            ? () => { openSection('market'); showSection('market', 'buy'); } : undefined}
+          onPrepare={(id, order) => {
+            navigateGuide('planned_production', order);
+            setWorkshopTarget({ owner: planOwner, id, contract: true });
+          }}
           contracts={game.contracts ?? []} info={game.contractsInfo} tutorial={game.tutorial} labBudget={labBudget} storyGoal={story?.contractGoal} flightExpenses={story?.expenses} workshop={workshop} onMap={() => openSubsection('map')}
           buildings={game.buildings ?? []} resources={s} busy={busy}
           onComplete={async (contractId) => {
@@ -1614,6 +1633,9 @@ export default function Home() {
       </>}
 
       {tab === 'market' && <div data-section-panel={`market-${subsections.market}`}>{marketLocked && subsections.market !== 'mine' ? <FeatureUnlock feature="market" busy={busy} onResearch={chooseResearchTarget} /> : <MarketPanel onContracts={() => navigateGuide('contracts')}
+        target={tradeTarget} onOpenTarget={openSupplyTarget}
+        onPickTarget={game.supplyProjects?.unlocked ? () => navigateGuide('supply_picker')
+          : game.contractsInfo?.enabled ? () => navigateGuide('contracts') : undefined}
         key={planOwner} market={game.market} view={subsections.market as 'buy' | 'sell' | 'mine' | 'prices'}
         tradeHub={(game.buildings ?? []).find((building: any) => building.type === 'trade_hub' && building.status === 'active') ?? (game.buildings ?? []).find((building: any) => building.type === 'trade_hub')}
         resources={s} userId={String(game.userId ?? '')} featureEnabled={game.flags?.market !== false} busy={busy}

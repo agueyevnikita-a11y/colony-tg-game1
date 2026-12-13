@@ -13,6 +13,7 @@ type Props = {
   busy: boolean;
   onProduction: (order: LabOrder) => void;
   direct?: boolean;
+  onContracts?: () => void;
 };
 
 const format = (n: number) => n.toLocaleString('ru-RU');
@@ -57,7 +58,7 @@ function ScheduleStep({ step, stage = false }: { step: SupplyStep; stage?: boole
   </div>;
 }
 
-export function SupplySchedule({ plan, target, busy, onProduction, direct = false }: Props) {
+export function SupplySchedule({ plan, target, busy, onProduction, onContracts, direct = false }: Props) {
   const { issue, goal, stage, queuedParts, firstOrder, nextOrder } = plan;
   return <details className="supplySchedule" data-supply-schedule={direct ? 'direct' : 'project'}>
     <summary>
@@ -79,6 +80,8 @@ export function SupplySchedule({ plan, target, busy, onProduction, direct = fals
         {issue.kind === 'foundry' && 'Построй литейный цех или дождись, когда он заработает.'}
         {issue.kind === 'limit' && 'Проверь очередь цеха и вернись к расчёту.'}
       </div>}
+      {issue?.kind === 'income' && issue.resource === 'credits' && onContracts &&
+        <button type="button" className="miniButton" disabled={busy} onClick={onContracts}>Сравнить контракты</button>}
       {target.requirement && <span className="scheduleWarning">{target.requirement}.</span>}
       {!firstOrder && nextOrder && <div className="scheduleLine" data-timing-wait>
         В очередь {nextOrder.seconds ? 'через ' + duration(nextOrder.seconds) : 'после поставки'} · {cycles(nextOrder.order.cycles)}

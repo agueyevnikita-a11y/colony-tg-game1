@@ -8,7 +8,8 @@ import type { SupplyProjectState } from './supply-projects';
 
 export type TimingSnapshot = ShipmentSnapshot & SupplyIncomeSnapshot & { offlineDemo?: boolean };
 type Stock = Record<GoalResource, number>;
-type Phase = 'stage' | 'goal';
+type Phase = 'stage' | 'trade' | 'goal';
+export type SupplySale = { resource: 'ore' | 'parts'; amount: number; credits: number };
 type Job = { id: string; workshop: string; at: number; parts: number };
 type Issue = {
   phase: Phase; kind: 'capacity' | 'income' | 'foundry' | 'space' | 'limit';
@@ -19,7 +20,7 @@ export type SupplyStep = {
   oreSpent: number; energySpent: number; partial: boolean;
 };
 export type SupplyTiming = {
-  stage: SupplyStep | null; goal: SupplyStep | null; issue: Issue | null;
+  stage: SupplyStep | null; trade?: SupplyStep | null; goal: SupplyStep | null; issue: Issue | null;
   firstOrder: LabOrder | null; nextOrder: { seconds: number; order: LabOrder } | null;
   queuedParts: number; demo: boolean; offlineHours: number;
 };
@@ -35,7 +36,9 @@ function amount(raw: unknown) {
  * shipment and reward. A null project plans only the goal, e.g. just after a claim.
  * Time is measured from the stock snapshot, never from the viewer's wall clock. */
 export function supplyTiming(game: TimingSnapshot | undefined, project: SupplyProjectState | null,
-  cost: GoalCost): SupplyTiming | null {
+  cost: GoalCost, sale?: SupplySale): SupplyTiming | null {
+  if (sale && (project || !['ore', 'parts'].includes(sale.resource)
+    || !valid(sale.amount) || !sale.amount || !valid(sale.credits) || !sale.credits)) return null;
   const income = supplyIncome(game);
   if (!game || !income || !Array.isArray(game.activeJobs) || !cost || typeof cost !== 'object') return null;
   const { carry, caps, rates, offlineHours } = income;
@@ -211,7 +214,7 @@ export function supplyTiming(game: TimingSnapshot | undefined, project: SupplyPr
         if (!advance(Math.min(wait, next ? next.at - elapsed : Infinity))) return stop('limit', 'parts', needed);
         continue;
       }
-      if (!plan.firstOrder && !plan.nextOrder) {
+      if (!plan.firstOrder && !plan.nextOrder && (!sale || phase === 'trade')) {
         if (elapsed === 0 && !step.partial && (shipment || !project)) plan.firstOrder = order;
         else plan.nextOrder = { seconds: elapsed, order };
       }
@@ -265,6 +268,17 @@ export function supplyTiming(game: TimingSnapshot | undefined, project: SupplyPr
   if (project) {
     plan.stage = run('stage', project.remaining);
     if (!plan.stage) return plan;
+  }
+  if (sale) {
+    // A contract must fit in one delivery. Continue on the same clock so a paid
+    // cycle or a fraction of passive income cannot be counted a second time.
+    const ready = run('trade', { [sale.resource]: sale.amount });
+    if (!ready) return plan;
+    stock[sale.resource] -= sale.amount;
+    stock.credits += sale.credits;
+    if (!valid(stock.credits)) return null;
+    collect();
+    plan.trade = { ...ready, stock: { ...stock } };
   }
   plan.goal = run('goal', cost);
   return plan;

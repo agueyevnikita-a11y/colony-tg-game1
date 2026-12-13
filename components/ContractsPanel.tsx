@@ -1,7 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
+import { ContractGoal, TradeImpact } from '@/components/ContractPlan';
+import type { SupplyComparison } from '@/components/SupplyPicker';
+import { contractPlan, tradeFits } from '@/lib/game/contract-plan';
+import type { TimingSnapshot } from '@/lib/game/supply-timing';
+import type { LabOrder } from '@/lib/game/lab-budget';
 import { ResourceShortage } from '@/components/ResourceShortage';
 import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
 import { alloyPlan, labReserve, type LabPlan } from '@/lib/game/lab-budget';
@@ -12,7 +17,11 @@ import { contractCompletionReceipt } from '@/lib/game/contract-receipt';
 import { durationText } from '@/lib/game/format';
 import '@/app/rewards-panels.css';
 
-type Props = {
+type Props = SupplyComparison & {
+  game?: TimingSnapshot;
+  onPlan?: () => void;
+  onMarket?: () => void;
+  onPrepare?: (id: string, order: LabOrder) => void;
   contracts: any[];
   info?: { enabled: boolean; nextAt: string | null };
   buildings: any[];
@@ -74,29 +83,31 @@ function saleWarning(goal: ReturnType<typeof starterGoal>, resource: string, sto
 function contractTerms(contract: any, resources: Props['resources'], now: number) {
   const contractId = String(contract.id ?? '');
   const amount = number(contract.amount);
-  const credits = Number(contract.credit_reward);
+  const credits = number(contract.credit_reward);
   const stock = number(resources[contract.resource]);
   const deadline = Date.parse(contract.expires_at ?? '');
   const expired = Number.isFinite(deadline) && deadline <= now;
   const valid = !!contractId && ['ore', 'parts'].includes(contract.resource)
     && Number.isSafeInteger(amount) && amount > 0
-    && contract.credit_reward != null && String(contract.credit_reward).trim() !== ''
-    && Number.isSafeInteger(credits) && credits >= 0;
+    && Number.isSafeInteger(credits) && credits > 0 && Number.isFinite(deadline);
   return { contractId, amount, credits, stock, deadline, expired, valid, ready: valid && !expired && stock >= amount };
 }
 
 export function ContractsPanel(props: Props) {
   const id = useId();
-  const [now, setNow] = useState(() => Date.now());
+  const [clock, setNow] = useState(() => Date.now());
+  const tick = Date.parse(String(props.game?.state.last_tick_at ?? '')) || 0;
+  const now = Math.max(clock, tick);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
+  const entries = useRef(new Map<string, HTMLElement>());
   const submitGuard = useRef(false);
   const receiptRef = useRef<HTMLDivElement>(null);
   const locked = props.busy || pendingId !== null;
   const activeHub = props.buildings.some((building) => building.type === 'trade_hub' && building.status === 'active');
   const pendingHub = props.buildings.find((building) => building.type === 'trade_hub' && ['building', 'upgrading'].includes(building.status));
-  const enabled = props.info?.enabled ?? activeHub;
+  const enabled = activeHub && props.info?.enabled !== false;
   const nextAt = Date.parse(props.info?.nextAt ?? '');
   const hubEnd = Date.parse(pendingHub?.completes_at ?? '');
   const contracts = props.contracts
@@ -108,10 +119,22 @@ export function ContractsPanel(props: Props) {
   const firstNeeded = step?.key === 'first_contract' && !step.conditionMet;
   const claimable = step?.conditionMet && (step.key === 'first_contract' || step.key === 'hq2');
   const reward = claimable ? step.reward : undefined;
-  const story = !step && props.tutorial?.completed !== false ? props.storyGoal : undefined;
+  const target = !step && props.tutorial?.completed !== false
+    ? props.targets?.find(item => item.id === props.targetId) : undefined;
+  // Forecast once per settlement or target change. The second hand only checks deadlines.
+  const plan = useMemo(() => {
+    if (!props.game || !target || !enabled) return null;
+    return contractPlan(props.game, target.cost, props.contracts.flatMap(item => {
+      const terms = contractTerms(item, props.resources, tick);
+      if (!terms.valid || terms.expired || completedIds.has(terms.contractId)) return [];
+      return [{ id: terms.contractId, resource: item.resource, amount: terms.amount,
+        credits: terms.credits, deadline: terms.deadline }];
+    }));
+  }, [props.game, props.contracts, props.resources, target, tick, enabled, completedIds]);
+  const story = !plan && !step && props.tutorial?.completed !== false ? props.storyGoal : undefined;
   const goal = story ? { name: `цели «${story.name}»`, cost: story.cost } : starterGoal(props);
   const creditGap = Math.max(0, Math.ceil(number(story?.cost.credits) - number(props.resources.credits)));
-  const flightGap = Math.max(0, number(props.flightExpenses?.credits) - number(props.resources.credits));
+  const flightGap = plan ? 0 : Math.max(0, number(props.flightExpenses?.credits) - number(props.resources.credits));
   const laterBuild = props.flightExpenses?.steps.find(item => (item.cost.ore || item.cost.parts)
     && item.label !== story?.name && story?.kind === 'research');
   const delivery = creditGap > 0 ? contracts
@@ -149,7 +172,7 @@ export function ContractsPanel(props: Props) {
   }, []);
 
   async function complete(contract: any) {
-    const { contractId, expired, ready } = contractTerms(contract, props.resources, Date.now());
+    const { contractId, expired, ready } = contractTerms(contract, props.resources, Math.max(tick, Date.now()));
     if (locked || submitGuard.current || !enabled || completedIds.has(contractId)) return;
     if (expired) {
       setNow(Date.now());
@@ -184,6 +207,12 @@ export function ContractsPanel(props: Props) {
         <span>Получено <GameAmount resource="credits">{quantity(feedback.credits ?? 0)}</GameAmount></span>
       </div>
     </div>}
+    {plan && target && <ContractGoal {...props} target={target} plan={plan} now={now} locked={locked}
+      onInspect={key => {
+        const entry = entries.current.get(key);
+        entry?.focus({ preventScroll: true });
+        entry?.scrollIntoView({ block: 'nearest' });
+      }} />}
     {enabled && firstNeeded && <div className="contractGuide">
       Для задания достаточно одного контракта. После сделки забери награду на карте.
     </div>}
@@ -232,12 +261,17 @@ export function ContractsPanel(props: Props) {
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить заказы</button>
     </div> : <div className="contractsList">
       {contracts.map(({ contract, contractId, amount, credits, stock, deadline, expired, valid, ready }) => {
+        const quote = plan?.rows.find(row => row.id === contractId);
+        const order = quote && tradeFits(quote, now) ? quote.plan.firstOrder : null;
         const rowError = feedback?.error && feedback.id === contractId ? feedback.text : null;
         const rowId = `${id}-${contractId}`;
-        return <article className={`contractEntry${expired ? ' isExpired' : ready ? ' isReady' : ''}`} key={contractId} data-contract-id={contractId} aria-labelledby={rowId}>
+        return <article tabIndex={-1} ref={node => {
+          if (node) entries.current.set(contractId, node);
+          else entries.current.delete(contractId);
+        }} className={`contractEntry${expired ? ' isExpired' : ready ? ' isReady' : ''}`} key={contractId} data-contract-id={contractId} aria-labelledby={rowId}>
           <div className="rewardEntryHeading">
             <h3 id={rowId}>{!valid ? 'Условия недоступны' : contract.resource === 'parts' ? 'Поставка деталей' : 'Поставка руды'}</h3>
-            <span className="contractDeadline"><GameIcon name="clock" size={14} />{expired ? 'Срок истёк' : Number.isFinite(deadline) ? <span role="timer" aria-live="off"><span className="gameSrOnly">Осталось </span>{timeLeft(deadline, now)}</span> : 'Срок проверит сервер'}</span>
+            <span className="contractDeadline"><GameIcon name="clock" size={14} />{expired ? 'Срок истёк' : Number.isFinite(deadline) ? <span role="timer" aria-live="off"><span className="gameSrOnly">Осталось </span>{timeLeft(deadline, now)}</span> : 'Срок неизвестен'}</span>
           </div>
           {expired || !valid ? <div className="contractExpired">
             <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить заказы</button>
@@ -247,6 +281,7 @@ export function ContractsPanel(props: Props) {
               <GameIcon name="arrow" size={16} />
               <div><span>Получишь</span><strong><GameAmount resource="credits">{quantity(credits)}</GameAmount></strong></div>
             </div>
+            {quote && <TradeImpact row={quote} now={now} id={rowId + '-impact'} />}
             {ready ? <>
               <div className="contractAvailability isReady" id={`${rowId}-balance`}>
                 <GameIcon name="check" size={14} />Останется на складе <GameAmount resource={contract.resource}>{quantity(Math.floor(stock - amount))}</GameAmount>
@@ -261,14 +296,20 @@ export function ContractsPanel(props: Props) {
                 {saleWarning(laterBuild ? { name: 'стройки «' + laterBuild.label + '»', cost: laterBuild.cost } : goal,
                   contract.resource, stock, amount, reward)}
               </div>
-              <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance`} disabled={locked} onClick={() => void complete(contract)}>
+              <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance` + (quote ? ' ' + rowId + '-impact' : '')} disabled={locked} onClick={() => void complete(contract)}>
                 {pendingId === contractId ? 'Выполняем контракт…' : 'Выполнить контракт'}
               </button>
             </> : <div className="rewardShortage">
               <span>Не хватает</span><GameAmount resource={contract.resource}>{quantity(Math.ceil(amount - stock))}</GameAmount>
-              {contract.resource === 'parts'
-                ? <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>К производству деталей</button>
-                : props.onOpenMine && <button type="button" className="miniButton" disabled={locked} onClick={props.onOpenMine}>К шахте</button>}
+              {order && props.onPrepare
+                ? <button type="button" className="miniButton" data-contract-order={contractId} disabled={locked}
+                    onClick={() => {
+                      if (quote && tradeFits(quote, Math.max(tick, Date.now()))) props.onPrepare?.(contractId, order);
+                      else props.onRefresh();
+                    }}>Проверить партию в цехе</button>
+                : contract.resource === 'parts'
+                  ? <button type="button" className="miniButton" disabled={locked} onClick={props.onProduction}>К производству деталей</button>
+                  : props.onOpenMine && <button type="button" className="miniButton" disabled={locked} onClick={props.onOpenMine}>К шахте</button>}
             </div>}
           </>}
           {rowError && <div className="notice error rewardFeedback" role="alert"><span>{rowError}</span><button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Обновить колонию</button></div>}

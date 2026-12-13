@@ -33,6 +33,22 @@ const groups = { research: 'Исследования', upgrade: 'Улучшен�
 const value = (amount: number) => amount.toLocaleString('ru-RU');
 const any = (amounts: Record<string, number>) => Object.values(amounts).some(n => n > 0);
 
+export function GoalSelect({ target, targets, busy, onSelectTarget, contracts = false }: {
+  target: SupplyTarget; targets: SupplyTarget[]; busy: boolean; onSelectTarget?: (id: string) => void; contracts?: boolean;
+}) {
+  return <label>На что копим
+    <select data-goal-select={contracts ? undefined : true} data-contract-target={contracts ? true : undefined}
+      value={target.id} disabled={busy || !onSelectTarget} onChange={event => onSelectTarget?.(event.target.value)}>
+      {(['upgrade', 'research', 'build'] as const).map(kind => {
+        const options = targets.filter(item => item.kind === kind);
+        return options.length > 0 && <optgroup key={kind} label={groups[kind]}>
+          {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </optgroup>;
+      })}
+    </select>
+  </label>;
+}
+
 function Ledger({ amounts }: { amounts: Partial<Record<typeof keys[number], number>> }) {
   return <span className="projectLedger">{keys.map(key => {
     const n = amounts[key];
@@ -71,17 +87,7 @@ export function SupplyPicker({ projects, selected, resources, queuedParts, targe
   return <details className="supplyPicker" ref={picker}>
     <summary><GameIcon name="target" size={18} /><span>Выбрать цель<span>{complete}/{projects.length} проектов завершено</span></span></summary>
     {target && currentGap && <div className="projectTarget">
-      <label>На что копим
-        <select data-goal-select value={target.id} disabled={busy || !onSelectTarget}
-          onChange={event => onSelectTarget?.(event.target.value)}>
-          {(['upgrade', 'research', 'build'] as const).map(kind => {
-            const options = targets.filter(item => item.kind === kind);
-            return options.length > 0 && <optgroup key={kind} label={groups[kind]}>
-              {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </optgroup>;
-          })}
-        </select>
-      </label>
+      <GoalSelect target={target} targets={targets} busy={busy} onSelectTarget={onSelectTarget} />
       <div className="projectCurrent">{any(currentGap)
         ? <>Сейчас не хватает<Ledger amounts={currentGap} /></> : 'Сейчас ресурсов на цель хватает'}</div>
       {target.requirement && <small className="projectRequirement">{target.requirement}.</small>}

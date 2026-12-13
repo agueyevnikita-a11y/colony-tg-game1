@@ -396,3 +396,77 @@ test('a partial Dawn delivery can be resumed after the first cargo reward withou
   const { ore, energy, parts, credits, science } = getState().state;
   assert.deepEqual({ ore, energy, parts, credits, science }, { ore: 63, energy: 1291, parts: 30, credits: 2871, science: 1539 });
 });
+
+test('after the station, each sale forecast matches a paid HQ4 through contract rotation', async t => {
+  const routes = [
+    { key: 'cargo_route', cycles: 2, creditGap: 129, materials: 1405, ore: 1625, parts: 1485 },
+    { key: 'dawn_district', cycles: 3, creditGap: 329, materials: 1490, ore: 1705, parts: 1565 },
+  ];
+  for (const route of routes) for (const resource of ['ore', 'parts']) await t.test(route.key + ' / ' + resource, async () => {
+    const demo = await finishStation();
+    const { getState, advance, smelt, call, upgrade } = demo;
+    await smelt(route.cycles);
+    advance(route.cycles * 300);
+    await completeStage(demo, route.key);
+    const game = getState();
+    const { cost } = game.buildings.find(b => b.type === 'hq').nextUpgrade;
+    assert.equal(cost.credits - game.state.credits, route.creditGap);
+    assert.equal(supplyTiming(game, null, cost).issue.resource, 'credits');
+    const materials = supplyTiming(game, null, { ...cost, credits: 0 }).goal;
+    assert.equal(materials.seconds, route.materials * 60);
+
+    const order = game.contracts.find(item => item.resource === resource && item.amount === (resource === 'ore' ? 470 : 85));
+    const sale = { resource, amount: order.amount, credits: order.credit_reward };
+    assert.equal(sale.credits, resource === 'ore' ? 1438 : 1913);
+    const plan = supplyTiming(game, null, cost, sale);
+    assert.equal(plan.goal.seconds, route[resource] * 60);
+    assert.equal(plan.trade.seconds, resource === 'ore' ? 0 : 600);
+    assert.ok(Date.parse(game.state.last_tick_at) + plan.trade.seconds * 1000 < Date.parse(order.expires_at));
+    if (resource === 'parts') {
+      assert.equal(plan.firstOrder.cycles, 2);
+      await smelt(plan.firstOrder.cycles);
+      advance(300);
+      const paid = supplyTiming(getState(), null, cost, sale);
+      assert.equal(paid.firstOrder, null);
+      assert.equal(paid.trade.seconds, 300);
+      assert.deepEqual(paid.trade.stock, plan.trade.stock);
+      assert.deepEqual(paid.goal.stock, plan.goal.stock);
+      advance(300);
+    } else assert.equal(plan.firstOrder, null);
+    const { result } = await call('contracts/complete', { contractId: order.id });
+    assert.deepEqual(result, { contractId: order.id, ...sale });
+    assert.deepEqual(cityStock(demo), plan.trade.stock);
+    assert.equal(getState().contracts.length, 2);
+
+    // Run the actual batches, revisiting at least every six hours. No further sales.
+    const period = 6 * 3600;
+    let elapsed = plan.trade.seconds;
+    while (elapsed < plan.goal.seconds - 300) {
+      const next = supplyTiming(getState(), null, cost);
+      assert.equal(next.goal.seconds, plan.goal.seconds - elapsed);
+      assert.deepEqual(next.goal.stock, plan.goal.stock);
+      if (next.firstOrder) await smelt(next.firstOrder.cycles);
+      const queued = next.firstOrder ? supplyTiming(getState(), null, cost) : next;
+      const wait = queued.nextOrder?.seconds ?? Infinity;
+      const seconds = Math.min(wait, period - elapsed % period, next.goal.seconds - 300);
+      assert.ok(seconds > 0);
+      advance(seconds);
+      elapsed += seconds;
+      if (elapsed === period) {
+        const { contracts } = demo.refresh();
+        assert.equal(contracts.length, 3);
+        assert.ok(contracts.every(fresh => !game.contracts.some(old => old.id === fresh.id)));
+        assert.equal(cityStock(demo).credits, plan.trade.stock.credits);
+      }
+    }
+    assert.ok(cityStock(demo).ore < cost.ore);
+    advance(300);
+    assert.deepEqual(cityStock(demo), plan.goal.stock);
+    assert.equal(Date.parse(getState().state.last_tick_at) - Date.parse(game.state.last_tick_at), plan.goal.seconds * 1000);
+    const paid = await upgrade('hq');
+    assert.equal(paid.result.targetLevel, 4);
+    for (const [key, amount] of Object.entries(cost)) {
+      assert.equal(cityStock(demo)[key], plan.goal.stock[key] - amount);
+    }
+  });
+});

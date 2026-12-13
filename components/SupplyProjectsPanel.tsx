@@ -30,6 +30,7 @@ type Props = SupplyComparison & {
   cargoDraft?: (CargoSupplyPlan & { requestId: number }) | null;
   onReturnToCargo?: () => void;
   onProduction: (order?: LabOrder, direct?: boolean) => void;
+  onContracts?: () => void;
   onJournal?: () => void;
   onAddress?: () => void;
   onOpenCollection?: () => void;
@@ -111,7 +112,7 @@ export function SupplyProjectsPanel(props: Props) {
   }, [props.game, props.state, target, cargo]);
   const timing = project && schedules?.projects.get(project.id);
   const direct = target && schedules?.direct
-    ? <SupplySchedule direct plan={schedules.direct} target={target} busy={locked}
+    ? <SupplySchedule direct onContracts={props.onContracts} plan={schedules.direct} target={target} busy={locked}
         onProduction={order => props.onProduction(order, true)} /> : null;
   const spare = forecast?.unreserved[resource] ?? 0;
   const missingParts = Math.max(0, requiredParts - stockParts - queuedParts);
@@ -208,7 +209,7 @@ export function SupplyProjectsPanel(props: Props) {
             return total > 0 ? <div className="supplyResourceProgress" key={key}><div><GameAmount resource={key}>{n(supplied)} / {n(total)}</GameAmount><span>{supplied >= total ? 'Доставлено' : `Осталось ${n(project.remaining[key])}`}</span></div><div className="supplyProgressBar" role="progressbar" aria-label={`${RESOURCE_LABELS[key]}: доставлено`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(total, supplied)}><i style={{ width: `${Math.min(100, supplied / total * 100)}%` }} /></div></div> : null;
           })}</div>
           <div className="supplyStageReward"><span>Награда этого этапа</span>{rewardAmounts(stage.reward)}</div>
-          {target && timing && <SupplySchedule key={formPrefix} plan={timing} target={target}
+          {target && timing && <SupplySchedule onContracts={props.onContracts} key={formPrefix} plan={timing} target={target}
             busy={locked} onProduction={props.onProduction} />}
           {stageScience > 0 && <details className="gameDetails" key={`${project.id}:${project.stageIndex}`}>
             <summary>Как награда поможет исследованиям</summary>

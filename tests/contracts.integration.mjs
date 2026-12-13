@@ -95,6 +95,42 @@ export async function runContractsIntegration({ t, sql, request, initData, playe
     assert.equal(Number((await sql`SELECT contracts_completed FROM player_stats WHERE user_id=${userId}`)[0].contracts_completed), 0);
   });
 
+  await t.test('hub upgrades pause new deliveries but preserve confirmed receipts', async () => {
+    const userId = await fixture();
+    const game = await session();
+    const [sold, pending] = game.contracts;
+    const sale = await complete(sold.id);
+    assert.equal(sale.status, 200, JSON.stringify(sale.data));
+    const hub = game.buildings.find(b => b.type === 'trade_hub');
+    const upgrade = await post('/api/game/building/upgrade', { buildingId: hub.id });
+    assert.equal(upgrade.status, 200, JSON.stringify(upgrade.data));
+    assert.equal(upgrade.data.contractsInfo.enabled, false);
+    const before = await balances(userId);
+    const blocked = await complete(pending.id);
+    assert.equal(blocked.status, 400, JSON.stringify(blocked.data));
+    assert.match(blocked.data.error, /активный торговый узел/);
+    const retry = await complete(sold.id);
+    assert.equal(retry.status, 200, JSON.stringify(retry.data));
+    assert.deepEqual(retry.data.result, sale.data.result);
+    assert.deepEqual(await balances(userId), before);
+    assert.equal(Number((await sql`SELECT contracts_completed FROM player_stats WHERE user_id=${userId}`)[0].contracts_completed), 1);
+    await sql`UPDATE buildings SET completes_at=now()-interval '1 second' WHERE id=${hub.id}`;
+    assert.equal((await complete(pending.id)).status, 200);
+  });
+
+  await t.test('invalid stored amounts and rewards cannot change stock', async () => {
+    const userId = await fixture();
+    const [order] = (await session()).contracts;
+    const before = await balances(userId);
+    for (const [amount, reward] of [[-1, 100], [5, -1], [5, 0], [5, '9007199254740993']]) {
+      await sql`UPDATE npc_contracts SET amount=${amount},credit_reward=${reward} WHERE id=${order.id}`;
+      const response = await complete(order.id);
+      assert.equal(response.status, 400, JSON.stringify(response.data));
+      assert.match(response.data.error, /Условия контракта/);
+      assert.deepEqual(await balances(userId), before);
+    }
+  });
+
   await t.test('parallel contract completion and retry return one exact receipt and one progress event', async () => {
     const userId = await fixture();
     const contract = (await session()).contracts[0];

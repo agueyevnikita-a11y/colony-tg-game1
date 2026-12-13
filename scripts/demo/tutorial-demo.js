@@ -99,6 +99,7 @@ export function createTutorialDemo(time = Date.now()) {
   const stamp = (delta = 0) => new Date(now + 1000 * delta).toISOString();
   const subscribers = new Set();
   const receipts = new Map();
+  const contractReceipts = new Map();
   const supplyReceipts = new Map();
   const flights = new Map();
   const fractional = { ore: 0, energy: 0, credits: 0, science: 0 };
@@ -175,9 +176,8 @@ export function createTutorialDemo(time = Date.now()) {
     }
     researchCatalog(game, completed);
     supplyCatalog(game);
-    // Only the supply planner needs the settlement clock. Publish the fractions with
-    // their matching inventory, without changing the income accumulated by the demo.
-    if (game.supplyProjects.unlocked) {
+    // Trade and supply forecasts need the fractional income and clock of this inventory.
+    if (game.supplyProjects.unlocked || game.contractsInfo.enabled) {
       s.last_tick_at = stamp();
       s.passive_carry = { ...fractional };
     } else {
@@ -294,7 +294,7 @@ export function createTutorialDemo(time = Date.now()) {
         state[key] = amount;
       }
     }
-    const queueTick = seconds > 0 && game.supplyProjects.unlocked && game.activeJobs.length > 0;
+    const queueTick = seconds > 0 && (game.supplyProjects.unlocked || game.contractsInfo.enabled) && game.activeJobs.length > 0;
     if (!changed && !due() && !queueTick && seconds < RETURN_REPORT_MIN_SECONDS) {
       if (seconds > 0) clearReport();
       return;
@@ -555,7 +555,8 @@ export function createTutorialDemo(time = Date.now()) {
       }
       case '/api/game/contracts/complete': {
         const i = game.contracts.findIndex(item => item.id === body.contractId);
-        guard(i >= 0 && game.contractsInfo.enabled, 'Контракт больше недоступен.');
+        guard(game.contractsInfo.enabled, 'Для выполнения контракта нужен активный торговый узел.');
+        guard(i >= 0 && Date.parse(game.contracts[i].expires_at) > now, 'Контракт больше недоступен.');
         const [item] = game.contracts.splice(i, 1);
         apply({ [item.resource]: item.amount }, -1);
         apply({ credits: item.credit_reward });
@@ -577,6 +578,11 @@ export function createTutorialDemo(time = Date.now()) {
   }
 
   async function api(url, body) {
+    const contract = url === '/api/game/contracts/complete' && contractReceipts.get(body?.contractId);
+    if (contract) {
+      clearReport();
+      return { ...game, ok: true, result: { ...contract } };
+    }
     const supply = url === '/api/game/supply-projects' ? parseSupplyProjectRequest(body) : null;
     const fingerprint = supply && JSON.stringify(supply);
     const prior = supply && supplyReceipts.get(supply.requestId);
@@ -601,6 +607,7 @@ export function createTutorialDemo(time = Date.now()) {
       game = previous;
       throw error;
     }
+    if (url === '/api/game/contracts/complete') contractReceipts.set(result.contractId, { ...result });
     if (supply) supplyReceipts.set(supply.requestId, { fingerprint, result: structuredClone(result) });
     publish();
     if (requestId) receipts.set(requestId, result);

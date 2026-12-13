@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.36-beta.1 — Trade and contracts
+- Compare a single contract with the selected city goal. Show the current credit gap, preparation cost, delivery deadline, material delay and time to pay. Reuse the same paid queue and income through both steps.
+- Preview a batch in the workshop, return to the same contract list and keep the goal when orders rotate. Pause new deliveries during a hub upgrade and preserve confirmed receipts on retry.
+- Show the effect of buying and listing goods on the same goal. Allow prefilling a purchase with spare credits only. Separate reserved stock from a full sale after fees.
+- Verify both first projects through payment for HQ4 with ore and parts, plus order rollover and a return to the selected goal. Keep prices, income, rewards, commissions and beta access unchanged.
+
 ## 1.14.35-beta.1 — Production planning
 - Forecast the time to afford a building, upgrade or technology with or without the next supply reward. Use current income, fractional carry, queued work, actual workshop links, free storage and market reservations.
 - Show the cost of new batches and the projected stock at both milestones. Explain missing income or storage instead of promising a completion time.

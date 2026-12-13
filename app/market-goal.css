@@ -1,0 +1,32 @@
+.marketGoal, .marketGoalImpact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 11px;
+  background: rgba(98, 189, 177, .065);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.marketGoal { margin-bottom: 12px; border: 1px solid var(--line); }
+.marketGoalImpact { margin-top: 8px; }
+.marketGoal strong, .marketGoalImpact strong, .marketGoalActions button.miniButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.marketGoal strong .gameIcon { flex: none; color: var(--accent); }
+.marketGoalActions, .marketGoalGap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+}
+.marketGoalActions { margin-top: 2px; }
+.marketGoalGap { color: #bddff3; }
+.marketGoalGap .gameAmount { font-weight: 650; }
+.marketGoalGap.isWarning, .marketGoalRequirement { color: #f6c590; }

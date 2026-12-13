@@ -235,6 +235,21 @@ async function firstAddress() {
   for (const key of ['cargo_route', 'dawn_district']) assert.match(quote(key, 'goal-gap'), /Ресурсов хватит/);
   await changeGoal('upgrade:Building-hq:4');
   assert.match(quote('cargo_route', 'goal-gap'), /Кредиты: 129/);
+  const inspect = find('[data-supply-schedule="direct"]')[0];
+  if (!inspect.open) await tap(/Без новых поставок/, 'summary', '[data-supply-schedule="direct"]');
+  await tap('Сравнить контракты', 'button', '[data-supply-schedule="direct"]');
+  assert.ok(find('[data-contract-gap="829"]').length);
+  assert.match(text(find('.contractPick')[0]), /85.*1 913.*2 ч 20 мин.*470/);
+  await tap(/^Подготовить/, 'button.contractPick');
+  await tap('Проверить партию в цехе', 'button[data-contract-order]');
+  assert.match(text(find('[data-contract-preparation]')[0]), /Поставка деталей.*1 913/);
+  assert.equal(text(find('output[aria-label="Число циклов"]')[0]), '2');
+  assert.match(text(find('.productionIngredients')[0]), /170 руды.*80 энергии/);
+  await tap('К контрактам', 'button', '[data-contract-preparation]');
+  assert.deepEqual(stock(), before);
+  assert.ok(find('[data-contract-goal="upgrade:Building-hq:4"]').length);
+  await tap('К плану', 'button', '.contractGoal');
+  assert.match(quote('cargo_route', 'goal-gap'), /Кредиты: 129/);
   await tap(/^Лунный грузовой маршрут/, 'button', '.supplyPicker');
   assert.equal(text(find('.supplyProjectHeading')[0]), route);
   assert.match(text(find('[data-target-warning]')[0]), /База.*Детали: 500.*Детали: 0/);
@@ -548,6 +563,28 @@ async function run() {
   assert.match(text(find('.signalLog')[0]), /Расшифровка.*Луна 01/);
   await completePolarStory();
   await firstAddress();
+  await tap('Поставки', 'button.sectionTab');
+  await tap('Контракты', 'button.sectionTab');
+  await tap('+8 ч');
+  const selected = 'upgrade:Building-research_lab:2';
+  const selection = find('select[data-contract-target]')[0];
+  selection.value = selected;
+  selection.dispatchEvent({ type: 'change' });
+  await wait();
+  const beforeSale = stock();
+  const ids = () => find('[data-contract-id]').map(el => el.getAttribute('data-contract-id'));
+  const initial = ids();
+  const saleId = find('button[data-contract-action]').find(el => el.getAttribute('data-contract-action').startsWith('contract-0-')).getAttribute('data-contract-action');
+  await tap('Выполнить контракт', 'button[data-contract-action="' + saleId + '"]');
+  assert.deepEqual(stock(), { ...beforeSale, Руда: beforeSale.Руда - 470, Кредиты: beforeSale.Кредиты + 1438 });
+  assert.match(text(find('.rewardSuccess')[0]), /Контракт выполнен.*470.*1 438/);
+  assert.ok(!ids().includes(saleId));
+  await tap('+8 ч');
+  assert.equal(ids().length, 3);
+  assert.ok(ids().every(id => !initial.includes(id)));
+  assert.ok(find('[data-contract-goal="' + selected + '"]').length);
+  await tap('К плану', 'button', '.contractGoal');
+  assert.match(text(find('.supplyPicker[open]')[0]), /Без новых поставок.*Исследовательский центр.*ур. 2/);
   await tap('Магазин');
   assert.ok(find('.playNotice').length);
   await tap('Связи');
@@ -576,7 +613,7 @@ async function run() {
   assert.equal(host.querySelector('.minuteJournal'), null);
   assert.equal(host.querySelector('.addressJournal'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

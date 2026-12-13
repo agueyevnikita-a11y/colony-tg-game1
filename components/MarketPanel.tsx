@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
+import { MarketGoal, MarketGoalFill, MarketGoalImpact } from '@/components/MarketGoal';
+import type { SupplyTarget } from '@/lib/game/supply-targets';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { durationText } from '@/lib/game/format';
 import { MARKET_FEE_RATE, MARKET_MAX_AMOUNT, MARKET_MAX_OPEN_ORDERS, MARKET_MIN_ORDER_VALUE, MARKET_ORDER_TTL_HOURS, MARKET_RULES, marketFee, type MarketResource } from '@/lib/game/market';
@@ -24,6 +26,9 @@ type Props = {
   onRefresh: () => void;
   onOwnOrders?: () => void;
   onContracts?: () => void;
+  target?: SupplyTarget;
+  onOpenTarget?: (target: SupplyTarget) => void;
+  onPickTarget?: () => void;
 };
 type Feedback = { view: View; target: string; text: string; error: boolean };
 const RESOURCE_KEYS: MarketResource[] = ['ore', 'energy', 'parts'];
@@ -167,6 +172,9 @@ export function MarketPanel(props: Props) {
       <button type="button" className="miniButton" disabled={locked} onClick={props.tradeHub ? props.onRefresh : props.onBuild}>{props.tradeHub ? 'Проверить узел' : 'Выбрать место для узла'}</button>
     </div>}
     {orphanFeedback && feedback && notice(feedback.target)}
+    {trading && props.target && (props.view === 'buy' || props.view === 'sell') &&
+      <MarketGoal target={props.target} resources={props.resources} locked={locked}
+        onOpenTarget={props.onOpenTarget} onPickTarget={props.onPickTarget} />}
 
     {(props.view === 'buy' || props.view === 'mine') && <>
       {source.length > 0 && <div className="marketResourceFilters" role="group" aria-label="Выбрать ресурс"><button type="button" className={filter === 'all' ? 'isSelected' : ''} aria-pressed={filter === 'all'} disabled={locked} onClick={() => { setFilter('all'); clearFeedback(); }}>Все</button>{RESOURCE_KEYS.map((key) => <button key={key} type="button" data-market-resource={key} className={filter === key ? 'isSelected' : ''} aria-pressed={filter === key} disabled={locked} onClick={() => { setFilter(key); clearFeedback(); }}><GameIcon name={key} size={14} />{resourceName(key)}</button>)}</div>}
@@ -244,6 +252,9 @@ export function MarketPanel(props: Props) {
                     <button type="button" className="miniButton" disabled={locked || affordableAmount <= 0 || expired}
                       onClick={() => { setBuyAmounts(old => ({ ...old, [order.id]: String(affordableAmount) })); clearFeedback(); }}
                       aria-label={`Выбрать максимум, ${number(affordableAmount)} ед.`}>Максимум <GameAmount resource={key}>{number(affordableAmount)}</GameAmount></button>
+                    {props.target && !locked && !expired && <MarketGoalFill target={props.target} resources={props.resources}
+                      resource={key} price={price} affordable={affordableAmount} current={requested}
+                      onFill={amount => { setBuyAmounts(old => ({ ...old, [order.id]: String(amount) })); clearFeedback(); }} />}
                   </div>
                   <div id={`${rowId}-quote`} aria-live="polite" aria-atomic="true">
                     {valid ? <div className="marketBuyPreview">
@@ -251,6 +262,8 @@ export function MarketPanel(props: Props) {
                       <GameIcon name="arrow" size={14} />
                       <div><span>Получишь</span><GameAmount resource={key}>{number(requested)}</GameAmount></div>
                     </div> : <p className="marketWarning">Укажи целое количество от 1 до {number(remaining)}.</p>}
+                    {canBuy && props.target && <MarketGoalImpact target={props.target} resources={props.resources}
+                      trade={{ kind: 'buy', resource: key, amount: requested, cost }} />}
                     {creditsMissing > 0 && <p className="marketWarning">Не хватает <GameAmount resource="credits">{number(creditsMissing)}</GameAmount>.</p>}
                     {spaceMissing > 0 && <p className="marketWarning">На складе нужно ещё место для <GameAmount resource={key}>{number(spaceMissing)}</GameAmount>.</p>}
                   </div>
@@ -297,6 +310,8 @@ export function MarketPanel(props: Props) {
           <div><span>Комиссия {Math.round(MARKET_FEE_RATE * 100)}%</span><GameAmount resource="credits">{number(fee)}</GameAmount></div>
           <div className="marketNet"><span>Получишь за выкуп целиком</span><GameAmount resource="credits">{number(gross - fee)}</GameAmount></div>
         </div>}
+        {canSell && props.target && <MarketGoalImpact target={props.target} resources={props.resources}
+          trade={{ kind: 'sell', resource, amount, net: gross - fee, usableCapacity: props.capacities[resource] }} />}
         <div id={`${id}-sell-errors`}>
           {!amountValid && <p className="marketWarning">Введи целое количество от {number(rule.minAmount)} до {number(MARKET_MAX_AMOUNT)}.</p>}
           {!priceValid && <p className="marketWarning">Введи целую цену от {number(rule.minUnitPrice)} до {number(rule.maxUnitPrice)} кредитов.</p>}
