@@ -44,3 +44,14 @@
 @media (max-width:350px) {
   .colonyNextStep { padding:11px 12px; }
 }
+.labSpendingNotice {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px;
+  margin:8px 0; padding:9px 10px; border:1px solid #efc88b40; border-radius:10px;
+  background:#eac18b0c; font-size:12px; line-height:1.45; color:#f1ce96; overflow-wrap:anywhere;
+}
+.labSpendingNotice strong { display:flex; flex-wrap:wrap; gap:4px 9px; }
+.labSpendingNotice small { width:100%; color:#bdd0d6; font-size:11px; }
+.labSpendingNotice .amountLabel { margin-right:4px; }
+.colonyGuide .labOrderEstimate { margin:8px 0 0; color:#c6dcdf; font-size:12px; line-height:1.5; }
+.colonyGuide .labOrderEstimate strong { color:var(--accent); }
+.colonyGuide .goalFunded { color:var(--accent); }

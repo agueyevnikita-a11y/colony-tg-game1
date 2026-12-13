@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { ResourceShortage } from '@/components/ResourceShortage';
-import { BUILDINGS } from '@/lib/game/config';
+import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
+import { labReserve, type LabPlan } from '@/lib/game/lab-budget';
+import type { TutorialStep } from '@/lib/game/tutorial';
 import { MechanicGuide } from '@/components/MechanicGuide';
 import { contractCompletionReceipt } from '@/lib/game/contract-receipt';
 import { durationText } from '@/lib/game/format';
@@ -14,6 +16,9 @@ type Props = {
   info?: { enabled: boolean; nextAt: string | null };
   buildings: any[];
   resources: Record<string, unknown>;
+  labBudget?: LabPlan | null;
+  tutorial?: { completed?: boolean; current?: (Pick<TutorialStep, 'key' | 'reward'> & { conditionMet: boolean }) | null };
+  onMap?: () => void;
   busy: boolean;
   onComplete: (id: string) => Promise<unknown>;
   onBuild: () => void;
@@ -33,6 +38,34 @@ function timeLeft(end: number, now: number) {
 }
 
 const hubCost = BUILDINGS.trade_hub.baseBuildCost;
+
+function starterGoal({ buildings, resources, tutorial, labBudget }: Props) {
+  const hq = buildings.find(building => building.type === 'hq');
+  const level = number(resources.hq_level ?? hq?.level);
+  const step = tutorial?.current;
+  const firstSold = tutorial?.completed || step?.key === 'hq2' || (step?.key === 'first_contract' && step.conditionMet);
+  if (level === 1 && firstSold && hq?.status !== 'upgrading') {
+    return { name: 'базы уровня 2', cost: HQ_UPGRADES[2].cost };
+  }
+  if (level === 2 && !buildings.some(building => building.type === 'research_lab')) {
+    return { name: labBudget?.order ? 'предложенной плавки и исследовательского центра' : 'исследовательского центра',
+      cost: labReserve(labBudget) };
+  }
+  return null;
+}
+
+function saleWarning(goal: ReturnType<typeof starterGoal>, resource: string, stock: number, amount: number, reward?: TutorialStep['reward']) {
+  if (!goal || (resource !== 'ore' && resource !== 'parts')) return null;
+  const cost = goal.cost[resource] ?? 0;
+  const pending = number(reward?.[resource]);
+  // Only count a reward the player can already claim. It cannot fund the sale itself.
+  const after = Math.floor(stock - amount) + pending;
+  if (after >= cost) return null;
+  return <div className="contractForecast">
+    После продажи для {goal.name} не хватит <GameAmount resource={resource}>{quantity(cost - after)}</GameAmount>
+    {pending > 0 ? ' даже с наградой за задание.' : '.'}
+  </div>;
+}
 
 function contractTerms(contract: any, resources: Props['resources'], now: number) {
   const contractId = String(contract.id ?? '');
@@ -67,6 +100,14 @@ export function ContractsPanel(props: Props) {
     .map(contract => ({ contract, ...contractTerms(contract, props.resources, now) }))
     .sort((a, b) => Number(b.ready) - Number(a.ready) || Number(a.expired) - Number(b.expired));
   const errorInList = feedback?.error && enabled && contracts.some(row => row.contractId === feedback.id);
+  const step = props.tutorial?.completed ? null : props.tutorial?.current;
+  const firstNeeded = step?.key === 'first_contract' && !step.conditionMet;
+  const claimable = step?.conditionMet && (step.key === 'first_contract' || step.key === 'hq2');
+  const reward = claimable ? step.reward : undefined;
+  const goal = starterGoal(props);
+  const leastOre = firstNeeded ? Math.min(...contracts
+    .filter(row => row.ready && row.contract.resource === 'ore')
+    .map(row => row.amount)) : null;
 
   useEffect(() => {
     const receipt = receiptRef.current;
@@ -117,6 +158,15 @@ export function ContractsPanel(props: Props) {
         <span>Получено <GameAmount resource="credits">{quantity(feedback.credits ?? 0)}</GameAmount></span>
       </div>
     </div>}
+    {enabled && firstNeeded && <div className="contractGuide">
+      Для задания достаточно одного контракта. После сделки забери награду на карте.
+    </div>}
+    {claimable && <div className="contractGuide">
+      <strong>{step.key === 'first_contract' ? 'Первая поставка выполнена.' : 'База улучшена.'} Награда за задание ещё не зачислена.</strong>
+      <div className="contractGuideAmounts">{Object.entries(reward ?? {}).map(([resource, value]) =>
+        resource !== 'cosmeticId' && number(value) > 0 && <GameAmount key={resource} resource={resource}>+{quantity(number(value))}</GameAmount>)}</div>
+      {props.onMap && <button type="button" className="miniButton" disabled={locked} onClick={props.onMap}>К награде на карте</button>}
+    </div>}
     {!enabled ? activeHub ? <div className="rewardEmptyState">
       <p>Торговый узел работает. Заказы пока недоступны.</p>
       <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить заказы</button>
@@ -158,6 +208,8 @@ export function ContractsPanel(props: Props) {
             {ready ? <>
               <div className="contractAvailability isReady" id={`${rowId}-balance`}>
                 <GameIcon name="check" size={14} />Останется на складе <GameAmount resource={contract.resource}>{quantity(Math.floor(stock - amount))}</GameAmount>
+                {contract.resource === 'ore' && amount === leastOre && <strong className="contractLeastOre">Самая маленькая партия руды среди доступных</strong>}
+                {saleWarning(goal, contract.resource, stock, amount, reward)}
               </div>
               <button type="button" className="action contractComplete" data-contract-action={contractId} aria-describedby={`${rowId}-terms ${rowId}-balance`} disabled={locked} onClick={() => void complete(contract)}>
                 {pendingId === contractId ? 'Выполняем контракт…' : 'Выполнить контракт'}

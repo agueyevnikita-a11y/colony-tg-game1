@@ -959,14 +959,14 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     const keys = ['welcome', 'build_foundry', 'first_smelt', 'build_trade_hub', 'first_contract', 'hq2'];
     const rewards = [
       { ore: 50, credits: 100 }, { energy: 60, credits: 100 }, { parts: 15, credits: 100 },
-      { credits: 200 }, { ore: 350, parts: 20, credits: 250, crystals: 8 }, { crystals: 20 },
+      { credits: 200 }, { ore: 350, parts: 20, credits: 250, crystals: 8 }, { ore: 350, science: 15, crystals: 20 },
     ];
     const claim = () => request('/api/game/tutorial/claim', { method: 'POST', auth: initData(playerId) });
     const state = async () => (await sql`
-      SELECT ore,energy,parts,credits,crystals,tutorial_step,tutorial_completed_at FROM game_states WHERE user_id=${userId}
+      SELECT ore,energy,parts,credits,crystals,science,tutorial_step,tutorial_completed_at FROM game_states WHERE user_id=${userId}
     `)[0];
     function checkReward(before, after, index) {
-      for (const resource of ['ore', 'energy', 'parts', 'credits', 'crystals']) {
+      for (const resource of ['ore', 'energy', 'parts', 'credits', 'crystals', 'science']) {
         assert.equal(Number(after[resource]) - Number(before[resource]), rewards[index][resource] ?? 0, `${keys[index]} reward: ${resource}`);
       }
       assert.equal(Number(after.tutorial_step), index + 1);
@@ -1040,7 +1040,14 @@ test('production Mini App launch against PostgreSQL', { skip: process.env.COLONY
     assert.equal(upgrade.data.tutorial.current.conditionMet, false);
     await blockedClaim(5);
     await sql`UPDATE buildings SET completes_at=now()-interval '1 second' WHERE id=${hq.id}`;
-    const final = await claimStep(5);
+    const beforeGraduation = await state();
+    const attempts = await Promise.all([claim(), claim()]);
+    assert.deepEqual(attempts.map(entry => entry.status).sort(), [200, 400]);
+    const final = attempts.find(entry => entry.status === 200);
+    assert.equal(final.data.result.step.key, keys[5]);
+    assert.equal(final.data.result.stepIndex, 5);
+    checkReward(beforeGraduation, await state(), 5);
+    assert.equal(Number(final.data.state.science), 15);
     assert.equal(final.data.tutorial.completed, true);
     assert.equal(final.data.tutorial.current, null);
     assert.ok(final.data.tutorial.completedAt);

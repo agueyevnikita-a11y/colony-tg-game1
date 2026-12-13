@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  FOUNDRY_MODES, FOUNDRY_RECIPES, availableFoundryLinks, foundryQueueCapacity, foundryQueueOverview, quoteFoundry,
-  type FoundryBuilding, type FoundryJob, type FoundryLink, type FoundryMode, type FoundryRecipeKey,
+  FOUNDRY_MODES, FOUNDRY_RECIPES, availableFoundryLinks, collectableFoundryJobs, foundryQueueCapacity, foundryQueueOverview, quoteFoundry,
+  type FoundryBuilding, type FoundryJob, type FoundryLink, type FoundryMode, type FoundryRecipeKey, type FoundryStorageGuidance,
 } from '@/lib/game/foundry';
 import { ResourceShortage } from '@/components/ResourceShortage';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
@@ -78,6 +78,25 @@ function BatchPreview({ quote }: { quote: ReturnType<typeof quoteFoundry> }) {
     <GameIcon name="arrow" size={15} /><GameAmount resource="parts">{number(quote.parts)}</GameAmount>
     <span><GameIcon name="clock" size={14} />{duration(quote.seconds)}</span>
   </span>;
+}
+
+// Compare the selected order with waiting for the paid cycles alone. The server
+// may skip an oversized cycle and issue a later, smaller one from another workshop.
+function partsImpact(plan: ReturnType<typeof supplyProductionPlan>, storage: FoundryStorageGuidance | null,
+  jobs: FoundryJob[], cycles: number, batchParts: number) {
+  if (!storage) return '';
+  if (storage.storedParts >= plan.requiredParts) return 'Деталей на складе уже хватает.';
+  if (plan.queuedParts + batchParts > storage.freeParts) {
+    const ordered = [...jobs].sort((a, b) => Date.parse(a.completes_at) - Date.parse(b.completes_at)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const incoming = collectableFoundryJobs(ordered, storage.freeParts).reduce((sum, job) => sum + Number(job.parts_reward), 0);
+    if (storage.storedParts + incoming < plan.requiredParts) return 'Проверь место для выдачи целых циклов.';
+  }
+  if (!plan.neededCycles) return 'Для цели хватит уже оплаченных циклов.';
+  if (cycles > plan.neededCycles) return `Для этой цели можно убрать ${cycleCount(cycles - plan.neededCycles)}.`;
+  const missing = plan.missingParts - batchParts;
+  return missing > 0 ? `После выдачи останется произвести ${number(missing)} ${partsLabel(missing)}.`
+    : 'После выдачи деталей хватит.';
 }
 
 function FirstFoundry({ resources, buildings, onBuild, onRefresh, busy, partsMultiplier }: Props) {
@@ -221,7 +240,11 @@ export function ProductionPanel(props: Props) {
     && props.onSupplyProjects && props.supplyGoal && !props.supplyGoal.ready && !props.supplyGoal.completed
     && props.supplyGoal.requiredParts > 0 && Number(props.resources.parts ?? 0) > 0;
   const singleCycleOversized = !!storage && quote.cycleParts > storage.capacity;
-  const queuedParts = props.jobs.reduce((sum, job) => sum + Number(job.parts_reward), 0);
+  const foundryIds = new Set(foundries.map(foundry => foundry.id));
+  const cityJobs = props.jobs.filter(job => foundryIds.has(job.building_id));
+  const knownQueue = cityJobs.every(job => Number.isSafeInteger(Number(job.parts_reward))
+    && Number(job.parts_reward) > 0 && Number.isFinite(Date.parse(job.completes_at)));
+  const queuedParts = cityJobs.reduce((sum, job) => sum + Number(job.parts_reward), 0);
   const storageShortfall = storage ? Math.max(0, storage.storedParts + queuedParts + quote.parts - storage.capacity) : 0;
   // Keep the map's selected goal when a logistics project is also available.
   const supplyGoal = (props.onLabGoal || props.storyGoal) && props.goalFocus === 'research' ? undefined : props.supplyGoal;
@@ -230,12 +253,17 @@ export function ProductionPanel(props: Props) {
   const goalCost = storyGoal?.cost ?? labCost;
   const forResearch = storyGoal?.kind === 'research';
   const goalParts = supplyGoal?.requiredParts ?? goalCost?.parts;
-  const supplyPlan = goalParts !== undefined ? supplyProductionPlan({ requiredParts: goalParts,
-    currentParts: Math.max(0, Math.floor(Number(props.resources.parts ?? 0))),
+  const stockedParts = Math.floor(Number(props.resources.parts));
+  const supplyPlan = goalParts !== undefined && knownQueue && Number.isSafeInteger(stockedParts) && stockedParts >= 0
+    ? supplyProductionPlan({ requiredParts: goalParts, currentParts: stockedParts,
     queuedParts, cycleParts: quote.cycleParts, freeSlots }) : null;
 
   const goalOreGap = goalCost && supplyPlan
     ? Math.max(0, (goalCost.ore ?? 0) + supplyPlan.suggestedCycles * (quote.ore / effectiveCycles) - ore) : 0;
+  const oreAfter = Math.floor(ore - quote.ore);
+  const orderGap = Math.max(0, (goalCost?.ore ?? 0) - oreAfter);
+  const showImpact = goalCost && !insufficient && !singleCycleOversized
+    && Number.isSafeInteger(oreAfter) && Number.isFinite(energy);
 
   // Keep the recipe if possible, then maximize cycles without combining two supplier links.
   function affordableBatch() {
@@ -314,7 +342,8 @@ export function ProductionPanel(props: Props) {
                     {supplyPlan.remainingAfterBatch > 0 ? <p>После партии останется произвести {number(supplyPlan.remainingAfterBatch)} деталей.</p> : supplyPlan.surplusParts > 0 && <p>{forResearch ? 'После запуска исследования' : goalCost ? 'После стройки' : 'Сверх поставки'} останется {number(supplyPlan.surplusParts)} {partsLabel(supplyPlan.surplusParts)}.</p>}</>}
           </>}
       {goalOreGap > 0 && isActive && supplyPlan.suggestedCycles > 0 && <p>На предложенную партию{forResearch ? '' : ' и стройку'} нужно ещё {number(goalOreGap)} руды.
-        {Number(props.resourceRates?.ore) > 0 && <> При текущей добыче это около {duration(goalOreGap * 3600 / Number(props.resourceRates?.ore))}</>}</p>}
+        {storage && queuedParts + supplyPlan.batchParts <= storage.freeParts && Number.isFinite(props.resourceRates?.ore)
+          && Number(props.resourceRates?.ore) > 0 && <> При текущей добыче это около {duration(goalOreGap * 3600 / Number(props.resourceRates?.ore))}</>}</p>}
     </div>}
 
     {!selected ? <FirstFoundry {...props} /> : <>
@@ -465,7 +494,13 @@ export function ProductionPanel(props: Props) {
             <span className="productionArrow" aria-hidden="true"><GameIcon name="arrow" size={16} /></span>
             <div><span>Получишь</span><strong><GameAmount resource="parts" size={25}>{number(quote.parts)}</GameAmount> <small>{partsLabel(quote.parts)}</small></strong></div>
           </div>
-          <p className="productionTiming"><GameIcon name="clock" size={16} /><span><strong>{duration(quote.seconds)} работы</strong><small>Готовность ≈ {finishTime(batchEnd, now)}{queueEnd > now ? ' с учётом очереди' : ''}</small></span></p>
+          <p className="productionTiming"><GameIcon name="clock" size={16} /><span><strong>{duration(quote.seconds)} работы</strong>
+            {Number.isFinite(batchEnd) && <small>Готовность ≈ {finishTime(batchEnd, now)}{queueEnd > now ? ' с учётом очереди' : ''}</small>}</span></p>
+          {showImpact && supplyPlan && <p className="productionImpact" aria-live="polite">
+            <strong>{storyGoal?.name ?? BUILDINGS.research_lab.name}</strong>
+            После запуска останется {number(oreAfter)} руды. {orderGap > 0 && <em>На стройку не хватит {number(orderGap)} руды. </em>}
+            {partsImpact(supplyPlan, storage, cityJobs, effectiveCycles, quote.parts)}
+          </p>}
         </div>
         {singleCycleOversized ? <div className="productionStorage productionCycleLimit isBlocked" data-production-single-cycle-warning>
           <p>За цикл <GameAmount resource="parts">{number(quote.cycleParts)}</GameAmount>, лимит склада <GameAmount resource="parts">{number(storage.capacity)}</GameAmount>. Даже один цикл не поместится.</p>

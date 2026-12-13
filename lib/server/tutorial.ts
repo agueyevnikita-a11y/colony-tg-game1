@@ -39,6 +39,7 @@ export async function claimTutorialStep(tx: any, userId: string) {
     UPDATE game_states SET
       ore=ore+${Number(r.ore ?? 0)}, energy=energy+${Number(r.energy ?? 0)}, parts=parts+${Number(r.parts ?? 0)},
       credits=credits+${Number(r.credits ?? 0)}, crystals=crystals+${Number(r.crystals ?? 0)},
+      science=science+${Number(r.science ?? 0)},
       tutorial_step=tutorial_step+1,
       tutorial_completed_at=CASE WHEN tutorial_step+1 >= ${TUTORIAL_STEPS.length} THEN now() ELSE tutorial_completed_at END,
       updated_at=now()
@@ -47,7 +48,7 @@ export async function claimTutorialStep(tx: any, userId: string) {
   if (r.cosmeticId) await grantCosmetic(tx, userId, r.cosmeticId, `tutorial_${step.key}`);
   await analyticsEvent(tx, userId, 'tutorial_step_claimed', { step_index: stepIndex, step_key: step.key });
   if (stepIndex + 1 >= TUTORIAL_STEPS.length) {
-    await pushInbox(tx,userId,{kind:'milestone',dedupeKey:'tutorial_complete',title:'Базовая подготовка завершена',body:'Колония готова к научному развитию. Построй исследовательский центр и изучи первую технологию. Рынок игроков, экспедиции и новые предметы благоустройства открываются своими исследованиями; следующий шаг подскажет город.'});
+    await pushInbox(tx,userId,{kind:'milestone',dedupeKey:'tutorial_complete',title:'Базовая подготовка завершена',body:`За завершение обучения ты получил ${r.ore} руды и ${r.science} науки. Построй исследовательский центр и изучи «Прикладную ксенологию». На карте города можно проверить, сколько деталей ещё нужно произвести.`});
   }
   return { stepIndex, step };
 }

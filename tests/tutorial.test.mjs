@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TUTORIAL_STEPS, tutorialConditionMet } from '../lib/game/tutorial.ts';
 
-test('existing tutorial keys, order and rewards remain compatible with saved progress', () => {
+test('tutorial keeps stable step keys, prior grants and a single graduation package', () => {
   assert.deepEqual(TUTORIAL_STEPS.map(({ key, reward }) => ({ key, reward })), [
     { key: 'welcome', reward: { credits: 100, ore: 50 } },
     { key: 'build_foundry', reward: { energy: 60, credits: 100 } },
     { key: 'first_smelt', reward: { parts: 15, credits: 100 } },
     { key: 'build_trade_hub', reward: { credits: 200 } },
     { key: 'first_contract', reward: { ore: 350, parts: 20, crystals: 8, credits: 250 } },
-    { key: 'hq2', reward: { crystals: 20, cosmeticId: 'title_cadet' } },
+    { key: 'hq2', reward: { ore: 350, science: 15, crystals: 20, cosmeticId: 'title_cadet' } },
   ]);
 });
 

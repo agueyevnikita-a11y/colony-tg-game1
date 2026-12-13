@@ -157,6 +157,9 @@
 .productionQuote > div:last-child strong { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:2px 6px; color:var(--accent); font-size:21px; line-height:1.35; }
 .productionArrow { color:var(--accent); }
 .productionPanel p.productionTiming { display:flex; align-items:center; gap:8px; margin:0; padding:9px 11px; border-top:1px solid var(--line); font-size:11px; }
+.productionPanel p.productionImpact { margin:0; padding:9px 11px; border-top:1px solid var(--line); color:var(--text); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.productionImpact strong { display:block; color:var(--accent); }
+.productionImpact em { font-style:normal; color:#ffd997; }
 .productionTiming > span { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 8px; flex:1; min-width:0; }.productionTiming strong { color:var(--text); font-size:12px; }.productionTiming small { color:var(--muted); font-size:12px; line-height:1.5; }
 .colonyApp .productionPanel .productionStart { background:var(--accent); color:#0a201d; min-height:48px; font-size:14px; }
 .productionStatus { margin:10px 0; line-height:1.5; }

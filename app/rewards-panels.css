@@ -5,6 +5,12 @@
 .contractHubCost .gameAmount { color:var(--text); font-weight:650; }
 .contractsPanel .contractAvailability.isReady { color:#b8e4cc; }
 .contractsPanel .contractAvailability .gameAmount { font-weight:650; }
+.contractsPanel .contractGuide { display:grid; gap:8px; padding:11px; margin-bottom:12px; border:1px solid var(--line); border-radius:12px; background:rgba(114,228,173,.05); font-size:13px; line-height:1.5; }
+.contractsPanel .contractGuideAmounts { display:flex; flex-wrap:wrap; gap:6px 12px; }
+.contractsPanel .contractGuideAmounts:empty { display:none; }
+.contractsPanel .contractGuide .miniButton { white-space:normal; }
+.contractsPanel .contractLeastOre { flex-basis:100%; color:var(--accent); }
+.contractsPanel .contractForecast { flex-basis:100%; color:#e7c58d; }
 .contractsPanel .contractComplete { margin-top:10px; font-size:13px; }
 .contractsPanel .rewardShortage { margin:0; }
 .contractsPanel .rewardShortage .miniButton,.contractHubActions .miniButton { max-width:100%; white-space:normal; font-size:12px; }

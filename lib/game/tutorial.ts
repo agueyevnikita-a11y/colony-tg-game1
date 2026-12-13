@@ -10,7 +10,7 @@ export type TutorialStep = {
   why: string;
   hint: string;
   targetBuilding?: 'foundry' | 'trade_hub' | 'hq';
-  reward: { ore?: number; energy?: number; parts?: number; credits?: number; crystals?: number; cosmeticId?: string };
+  reward: { ore?: number; energy?: number; parts?: number; credits?: number; science?: number; crystals?: number; cosmeticId?: string };
 };
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
@@ -69,20 +69,20 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     action: 'contracts',
     actionLabel: 'К контрактам',
     why: 'Кредиты оплачивают строительство и исследования. Сохраняй часть ресурсов для ближайшего улучшения города.',
-    hint: 'В разделе «Поставки» сравни цены и нажми «Выполнить контракт». Ресурсы спишутся сразу.',
+    hint: 'Для обучения хватит одной поставки. Выбери меньшую партию руды, а детали сохрани для улучшения базы.',
     reward: { ore: 350, parts: 20, crystals: 8, credits: 250 },
   },
   {
     key: 'hq2',
     title: 'Улучши базу до уровня 2',
-    description: 'Улучши Центр колонии до уровня 2 и дождись окончания работ. После этого можно построить исследовательский центр.',
+    description: 'Улучши Центр колонии до уровня 2 и дождись окончания работ. Забери руду для плавки и стройки, а также первые очки науки для «Прикладной ксенологии».',
     actionTab: 'city',
     action: 'upgrade_hq',
     actionLabel: 'Открыть базу',
     targetBuilding: 'hq',
     why: 'Исследования увеличивают добычу и вместимость склада, улучшают производство и открывают новые здания.',
     hint: 'Нажми на Центр колонии на карте и выбери улучшение. Проверь стоимость рядом с кнопкой и дождись уровня 2.',
-    reward: { crystals: 20, cosmeticId: 'title_cadet' },
+    reward: { ore: 350, science: 15, crystals: 20, cosmeticId: 'title_cadet' },
   },
 ];
 

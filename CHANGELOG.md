@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.30-beta.1 — First evening
+- Add 350 ore and 15 science to the one-time HQ2 tutorial award. Existing claims stay settled. Prices, income rates, construction times, access and payments are unchanged.
+- Highlight the smallest affordable first ore shipment and show how another sale, building or upgrade affects the lab budget. Include the recommended alloy batch and paid jobs. Keep all purchases voluntary.
+- Carry the workshop and supplier choice from the city map to both production shortcuts. Explain parallel waits, science and the offline limit. Show the cost of the selected batch and the remaining ore before launch.
+- Test the new timeline in the standalone demo and concurrent award requests against PostgreSQL.
+
 ## 1.14.29-beta.1 — Three Pulses
 - Read the shift log on the city map. Follow a signal through the foundry, trading hub and research lab, then investigate the mine and a flight in either order. The combined report uses the colony name and requires no rare drop.
 - Guide the first expedition from access and construction through route costs, return, optional decisions and settlement. Completed flights count retroactively. Keep manual research and supply choices available.

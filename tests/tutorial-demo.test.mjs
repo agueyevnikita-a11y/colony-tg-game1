@@ -22,12 +22,12 @@ function start() {
   };
 }
 
-async function reachBase({ x = 1, link = 'ore', mode = 'standard', cycles = 1, contractId = 'contract-0' } = {}) {
+async function reachBase({ x = 1, y = 2, link = 'ore', mode = 'standard', cycles = 1, contractId = 'contract-0', hubWait = 300 } = {}) {
   const demo = start();
   const { claim, build, advance, smelt, call, getState } = demo;
   await demo.api('/api/profile/update', { colonyName: 'Луна 01' });
   await claim();
-  await build('foundry', x, 2);
+  await build('foundry', x, y);
   advance(29);
   await assert.rejects(claim, /выполни задание/);
   advance(1);
@@ -44,7 +44,7 @@ async function reachBase({ x = 1, link = 'ore', mode = 'standard', cycles = 1, c
   assert.equal(duplicate.state, snapshot.state);
   assert.equal(getState(), snapshot);
   await build('trade_hub', 1, 3);
-  advance(300);
+  advance(hubWait);
   assert.equal(Date.parse(getState().contractsInfo.nextAt), Date.UTC(2026, 0, 1) + (30 + cycleSeconds + 45 + 6 * hour) * 1000);
   await claim();
   await call('contracts/complete', { contractId });
@@ -53,6 +53,10 @@ async function reachBase({ x = 1, link = 'ore', mode = 'standard', cycles = 1, c
   advance(120);
   await claim();
   assert.equal(getState().tutorial.completed, true);
+  assert.equal(getState().state.science, 15);
+  const graduate = getState();
+  await assert.rejects(claim, /выполни задание/);
+  assert.equal(getState(), graduate, 'graduation cannot be claimed again');
   assert.equal(getState().state.hq_level, 2);
   return demo;
 }
@@ -124,9 +128,9 @@ test('demo allows the first technology only after the actual build and accrual, 
   assert.equal(getState().research.labStatus, 'building');
   await assert.rejects(study(theory.key), /центр/);
   advance(1);
-  assert.equal(getState().state.science, 0);
+  assert.equal(getState().state.science, 15);
   assert.equal(getState().scienceRate, 18);
-  advance(3999);
+  advance(999);
   assert.equal(getState().state.science, 19);
   const before = getState();
   await assert.rejects(study(theory.key), /20 науки/);
@@ -160,7 +164,7 @@ test('demo allows the first technology only after the actual build and accrual, 
 test('demo time jumps do not backdate research bonuses and research unlocks apply to actual actions', async () => {
   const { advance, getState, study, call, smelt, api } = await startLab();
   await assert.rejects(smelt(1, { recipe: 'precision_casting' }), /рецепт/);
-  advance(300 + 4000);
+  advance(300 + 1000);
   assert.equal(getState().state.science, 20);
   await study('basic_theory');
   advance(300 + 800); // 1.5 while active, 4.4 after completion, still below 6.
@@ -195,7 +199,7 @@ test('demo time jumps do not backdate research bonuses and research unlocks appl
 
 test('unaffordable research rolls back all costs, and ore bonuses start exactly at completion', async () => {
   const { getState, advance, study, smelt, call } = await startLab();
-  advance(300 + 4000);
+  advance(300 + 1000);
   await study('basic_theory');
   advance(300 + 8 * hour);
   advance(hour);
@@ -234,4 +238,36 @@ test('tutorial rewards survive full storage without raising passive income above
   assert.equal(getState().state.ore, cap + 50);
   advance(hour);
   assert.equal(getState().state.ore, cap + 50);
+});
+
+test('first evening: pay for the actual lab and finish basic theory within an hour on the small demo contract', async () => {
+  const { labPlan } = loadComponent('lib/game/lab-budget.ts');
+  for (const [x, y, link, extraWait, elapsed] of [[1, 2, 'ore', 0, 2995], [5, 1, 'none', 405, 3400], [3, 2, 'energy', 405, 3400]]) {
+    const { getState, advance, smelt, build, study } = await reachBase({ x, y, link, hubWait: 45 });
+    const city = getState();
+    const { order } = labPlan({ buildings: city.buildings, jobs: city.activeJobs, resources: city.state,
+      partsMultiplier: city.production?.partsMultiplier, partsCapacity: city.caps.parts });
+    assert.equal(order.link, link);
+    assert.equal(order.cycles, 3);
+    await smelt(order.cycles, { link });
+    assert.equal(getState().state.ore, city.state.ore - order.ore);
+    advance(order.seconds);
+    assert.equal(getState().state.parts, 105);
+    if (extraWait) {
+      advance(extraWait - 1);
+      await assert.rejects(build('research_lab', 3, 3));
+      advance(1);
+    }
+    const lab = await build('research_lab', 3, 3);
+    advance(lab.result.seconds);
+    assert.equal(getState().state.parts, 25);
+    assert.equal(getState().state.science, 15);
+    advance(1000);
+    await study('basic_theory');
+    const end = Date.parse(getState().research.active.completes_at);
+    assert.equal((end - Date.UTC(2026, 0, 1)) / 1000, elapsed);
+    advance(300);
+    assert.deepEqual(getState().research.completed, ['basic_theory']);
+    assert.equal(getState().state.credits, 874);
+  }
 });
