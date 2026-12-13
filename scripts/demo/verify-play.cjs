@@ -55,8 +55,8 @@ const find = query => host.querySelectorAll(query).filter(visible);
 const buttons = () => find('button').map(el => (el.disabled ? '!' : '') + label(el)).filter(s => !s.includes('Пустая клетка'));
 
 let actions = 0;
-async function tap(pattern, query = 'button') {
-  const hits = find(query).filter(el => pattern instanceof RegExp ? pattern.test(label(el)) : label(el) === pattern);
+async function tap(pattern, query = 'button', within) {
+  const hits = find(query).filter(el => !within || el.closest(within)).filter(el => pattern instanceof RegExp ? pattern.test(label(el)) : label(el) === pattern);
   assert.equal(hits.length, 1, 'Expected one ' + pattern + ', got ' + hits.length + ' among ' + JSON.stringify(buttons()));
   const [button] = hits;
   assert.ok(!button.disabled, 'Disabled ' + pattern);
@@ -80,6 +80,10 @@ async function run() {
   await wait();
   await tap('Основать колонию');
   assert.match(text(host), /без сохранения/i);
+  const journal = () => find('.signalJournal')[0];
+  assert.equal(journal().getAttribute('data-story-chapter'), '1');
+  assert.equal(find('.signalLog').length, 0);
+  assert.doesNotMatch(text(journal()), /самописец|Расшифровка/);
   await tap('Забрать запас');
   await tap('Подсказка', 'summary');
   await tap('Выбрать место');
@@ -96,6 +100,10 @@ async function run() {
   await tap(/К награде/);
   await tap('Забрать награду');
   assert.match(text(find('.tutorialStep')[0]), /5 мин/);
+  await tap(/Три импульса/, 'summary');
+  assert.match(text(find('.signalLog')[0]), /самописец поймал три коротких импульса/);
+  assert.doesNotMatch(text(journal()), /грузовой частоте/);
+  await tap(/Три импульса/, 'summary');
   await tap('К очереди');
   await tap('+5 мин');
   await tap('Карта');
@@ -117,6 +125,8 @@ async function run() {
   await tap('Забрать награду');
   assert.equal(find('.tutorialStep').length, 0);
   assert.match(text(host), /обучение пройдено/i);
+  assert.equal(journal().getAttribute('data-story-chapter'), '2');
+  assert.match(text(journal()), /грузовой частоте/);
   // No free grant on graduation. Mine ore, cast 105 parts and build a lab.
   await tap('К цехам');
   await tap(/^Подставить 3 цикла/);
@@ -147,13 +157,38 @@ async function run() {
   await tap('Город', 'button.tab');
   await tap('Карта', 'button.sectionTab');
   assert.match(text(find('.colonyNextStep')[0]), /Адаптивная добыча/);
+  assert.equal(journal().getAttribute('data-story-chapter'), '3');
+  await tap(/Три импульса/, 'summary');
+  assert.doesNotMatch(text(journal()), /Экспедиционные протоколы|К экспедициям|четвёртый удар/);
+  await tap(/Проверить шахту/);
+  assert(find('[data-research-target="extraction_ai"]').length);
+  await tap('К производству деталей', 'button', '.researchPlanActions');
+  assert.match(text(find('[data-story-goal="research"]')[0]), /Адаптивная добыча/);
+  await tap(/^Подставить 1 цикл/);
+  await tap(/^Запустить( плавку)? · 1 цикл$/);
+  await tap('К цели на карте');
+  for (let hour = 0; hour < 9; hour++) await tap('+1 ч');
+  await tap('К технологии');
+  await tap('Кредиты за контракты', 'button', '.researchPlanActions');
+  const oreContract = find('button').find(el => el.getAttribute('data-contract-action')?.startsWith('contract-0-'));
+  assert(oreContract);
+  await tap('Выполнить контракт', 'button[data-contract-action="' + oreContract.getAttribute('data-contract-action') + '"]');
+  await tap('Карта', 'button.sectionTab');
+  await tap('К технологии');
+  await tap('Начать исследование «Адаптивная добыча»', 'button', '.researchPlanActions');
+  await tap('Город', 'button.tab');
+  await tap('Карта', 'button.sectionTab');
+  assert.doesNotMatch(text(journal()), /четвёртый удар/);
+  await tap('+1 ч');
+  assert.match(text(journal()), /четвёртый удар/);
+  assert.match(text(find('.colonyNextStep')[0]), /Энергетическая решётка/);
   await tap('Магазин');
   assert.ok(find('.playNotice').length);
   await tap('Связи');
   assert.ok(find('.playNotice').length);
   await tap('Развитие', 'button.tab');
   await tap('Исследования', 'button.sectionTab');
-  await tap('Выбрать цель');
+  await tap('Сменить цель');
   await tap(/^Глубинная шахта/, 'button[data-research-goal="deep_drilling"]');
   assert(find('[data-research-target="deep_drilling"]').length);
   assert.ok(!find('button[data-research-goal="expedition_protocols"]').length);
@@ -169,8 +204,9 @@ async function run() {
   await tap('Сбросить');
   assert.ok(find('input').find(el => el.name === 'colonyName')?.value !== 'Луна 01');
   assert(find('dialog[open]').length);
+  assert.doesNotMatch(text(host.querySelector('.signalJournal')), /четвёртый удар/);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, mining, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

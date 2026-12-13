@@ -51,6 +51,7 @@ import './front.css';
 import type { FoundryLink, FoundryMode, FoundryRecipeKey } from '@/lib/game/foundry';
 import { constructionQueue, creditSource } from '@/lib/game/construction';
 import { goalBudget } from '@/lib/game/goal-budget';
+import { signalPlan } from '@/lib/game/signal-plan';
 import { buildTimeSec } from '@/lib/game/economy';
 import { PRODUCTS } from '@/lib/game/config';
 import { calculateComfort, comfortPlacementGain } from '@/lib/game/comfort';
@@ -1041,6 +1042,13 @@ export default function Home() {
   const comfort = game.comfort ?? calculateComfort(game.decor ?? []);
   const marketLocked = game.unlocks?.market?.unlocked === false;
   const expeditionsLocked = game.unlocks?.expeditions?.unlocked === false;
+  const flightProgress = {
+    expeditionsEnabled: game.flags?.expeditions, expeditions: game.expeditions, expeditionsUnlocked: game.unlocks?.expeditions?.unlocked,
+    flightsStarted: game.stats?.expeditions_started, flightsCompleted: game.stats?.expeditions_completed,
+  };
+  const storyGoal = game.tutorial?.completed && activeGuideFocus === 'research'
+    ? signalPlan({ buildings: game.buildings ?? [], research: game.research, development: flightProgress, pinnedKey: plannedResearchKey, now: Date.now() }).workshopGoal
+    : undefined;
   const usedCells = (game.buildings ?? []).length + (game.decor ?? []).length;
   const hasFoundry = (game.buildings ?? []).some((building: any) => building.type === 'foundry');
   const editingMap = Boolean(placementType || decorPlacementType || moveBuildingId || moveDecorId);
@@ -1099,9 +1107,9 @@ export default function Home() {
         value={subsections[tab]} onChange={openSubsection} />
 
       {tab === 'city' && subsections.city === 'map' && !editingMap && <ColonyGuide key={planOwner} tutorial={game.tutorial} buildings={game.buildings ?? []} research={game.research} plannedResearchKey={plannedResearchKey} busy={busy}
-        focus={activeGuideFocus} onFocusChange={chooseGuideFocus}
+        focus={activeGuideFocus} onFocusChange={chooseGuideFocus} onPlanChange={chooseResearchTarget} colonyName={game.profile?.colony_name}
         development={{ resources: s, oreRate: productionResourceRates?.ore, scienceRate: game.scienceRate,
-              expeditionsEnabled: game.flags?.expeditions, marketEnabled: game.flags?.market,
+              ...flightProgress, marketEnabled: game.flags?.market,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
               supplyGoal: game.supplyProjects?.available ? selectedSupply : null, supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
@@ -1308,6 +1316,7 @@ export default function Home() {
           onSupplyProjects={() => navigateGuide('supplies')}
           onSales={Number(game.escrow?.parts) > 0 ? () => navigateGuide('sales') : undefined}
           goalFocus={activeGuideFocus}
+          storyGoal={storyGoal} onStoryGoal={() => openSubsection('map')}
           onLabGoal={game.tutorial?.completed && s.hq_level >= 2 && !(game.buildings ?? []).some((building: any) => building.type === 'research_lab')
             ? () => openSubsection('map') : undefined}
           selectedRecipe={requestedProductionRecipe}
@@ -1453,7 +1462,7 @@ export default function Home() {
         </section>
         </div>}
         {subsections.build === 'expeditions' && <div data-section-panel="build-expeditions">
-{expeditionsLocked && !artifactExpeditionFocus ? <FeatureUnlock feature="expeditions" busy={busy} onResearch={chooseResearchTarget} /> : <ExpeditionsPanel key={planOwner}
+{expeditionsLocked && !artifactExpeditionFocus && !game.expeditions?.runs?.length ? <FeatureUnlock feature="expeditions" busy={busy} onResearch={chooseResearchTarget} /> : <ExpeditionsPanel key={planOwner}
           expeditions={game.expeditions} resources={s} hqLevel={Number(s.hq_level)}
           completedResearch={game.research?.completed} researchGoal={researchScienceGoal}
           featureEnabled={game.flags?.expeditions !== false} busy={busy}

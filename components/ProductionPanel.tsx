@@ -11,6 +11,7 @@ import { MechanicGuide } from '@/components/MechanicGuide';
 import { supplyProductionPlan } from '@/lib/game/supply-production';
 import { productionSustainability } from '@/lib/game/production-sustainability';
 import { BUILDINGS } from '@/lib/game/config';
+import type { SignalGoal } from '@/lib/game/signal-plan';
 import { buildTimeSec } from '@/lib/game/economy';
 import { durationText as duration } from '@/lib/game/format';
 import '@/app/production.css';
@@ -41,6 +42,8 @@ type Props = {
   supplyGoal?: { projectKey: string; name: string; stageName: string; requiredParts: number; ready: boolean; completed: boolean };
   onSupplyProjects?: () => void;
   onLabGoal?: () => void;
+  storyGoal?: SignalGoal;
+  onStoryGoal?: () => void;
   goalFocus?: 'research' | 'supplies';
   onSales?: () => void;
 };
@@ -221,15 +224,18 @@ export function ProductionPanel(props: Props) {
   const queuedParts = props.jobs.reduce((sum, job) => sum + Number(job.parts_reward), 0);
   const storageShortfall = storage ? Math.max(0, storage.storedParts + queuedParts + quote.parts - storage.capacity) : 0;
   // Keep the map's selected goal when a logistics project is also available.
-  const supplyGoal = props.onLabGoal && props.goalFocus === 'research' ? undefined : props.supplyGoal;
-  const labCost = !supplyGoal && props.onLabGoal ? BUILDINGS.research_lab.baseBuildCost : null;
-  const goalParts = supplyGoal?.requiredParts ?? labCost?.parts;
+  const supplyGoal = (props.onLabGoal || props.storyGoal) && props.goalFocus === 'research' ? undefined : props.supplyGoal;
+  const storyGoal = !supplyGoal ? props.storyGoal : undefined;
+  const labCost = !storyGoal && !supplyGoal && props.onLabGoal ? BUILDINGS.research_lab.baseBuildCost : null;
+  const goalCost = storyGoal?.cost ?? labCost;
+  const forResearch = storyGoal?.kind === 'research';
+  const goalParts = supplyGoal?.requiredParts ?? goalCost?.parts;
   const supplyPlan = goalParts !== undefined ? supplyProductionPlan({ requiredParts: goalParts,
     currentParts: Math.max(0, Math.floor(Number(props.resources.parts ?? 0))),
     queuedParts, cycleParts: quote.cycleParts, freeSlots }) : null;
 
-  const labOreGap = labCost && supplyPlan
-    ? Math.max(0, (labCost.ore ?? 0) + supplyPlan.suggestedCycles * (quote.ore / effectiveCycles) - ore) : 0;
+  const goalOreGap = goalCost && supplyPlan
+    ? Math.max(0, (goalCost.ore ?? 0) + supplyPlan.suggestedCycles * (quote.ore / effectiveCycles) - ore) : 0;
 
   // Keep the recipe if possible, then maximize cycles without combining two supplier links.
   function affordableBatch() {
@@ -289,24 +295,26 @@ export function ProductionPanel(props: Props) {
       {foundries.length > 1 && <span className="productionBadge">{foundries.length} {inflect(foundries.length, 'цех', 'цеха', 'цехов')}</span>}
     </div>
     {supplyPlan && <div className="productionSupplyGoal" data-production-supply-goal={supplyGoal ? true : undefined} data-production-lab-goal={labCost ? true : undefined}>
-      {labCost && <div className="productionSupplyHeading">
-        <GameIcon name="research" size={20} />
-        <div><strong>Исследовательский центр</strong><small>На стройку оставь {labCost.ore} руды и {labCost.credits} кредитов.</small></div>
-        <button type="button" className="miniButton" disabled={locked} onClick={props.onLabGoal}>К цели на карте</button>
+      {goalCost && <div className="productionSupplyHeading" data-story-goal={storyGoal?.kind}>
+        <GameIcon name={storyGoal && !forResearch ? 'build' : 'research'} size={20} />
+        <div><strong>{storyGoal?.name ?? BUILDINGS.research_lab.name}</strong><small>{forResearch
+          ? `На исследование оставь ${goalCost.credits} кредитов.`
+          : `На стройку оставь ${goalCost.ore} руды и ${goalCost.credits} кредитов.`}</small></div>
+        <button type="button" className="miniButton" disabled={locked} onClick={storyGoal ? props.onStoryGoal : props.onLabGoal}>К цели на карте</button>
       </div>}
       {supplyGoal && <div className="productionSupplyHeading"><GameIcon name="target" size={20} /><div><strong>{supplyGoal.name}</strong><small>{supplyGoal.stageName}</small></div>{props.onSupplyProjects && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>К поставкам</button>}</div>}
       {supplyGoal?.completed ? <p>Проект завершён.</p>
         : supplyGoal?.ready ? <p>Награда за поставку готова.</p>
           : supplyPlan.requiredParts === 0 ? <p>Детали доставлены. Проверь руду и энергию.</p> : <>
-            <div className="productionSupplyNumbers"><span>{labCost ? 'Для стройки' : 'Для поставки'} <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
+            <div className="productionSupplyNumbers"><span>{forResearch ? 'Для исследования' : goalCost ? 'Для стройки' : 'Для поставки'} <GameAmount resource="parts">{number(supplyPlan.requiredParts)}</GameAmount></span><span>На складе <GameAmount resource="parts">{number(supplyPlan.stockParts)}</GameAmount></span><span>В очередях <GameAmount resource="parts">{number(supplyPlan.queuedParts)}</GameAmount></span><strong>Не хватает <GameAmount resource="parts">{number(supplyPlan.missingParts)}</GameAmount></strong></div>
             {supplyPlan.missingParts === 0 ? <p>{supplyPlan.stockParts >= supplyPlan.requiredParts ? 'Деталей на складе хватает.' : 'Хватит после выдачи всех очередей. Проверь место на складе.'}</p>
               : !selected || !isActive ? <p>Для расчёта нужен работающий цех.</p>
                 : !freeSlots ? <p>Для новой партии нужно место в очереди.</p>
                   : <><button type="button" className="miniButton productionSupplyApply" disabled={locked || supplyPlan.suggestedCycles <= 0} onClick={() => { setCycles(supplyPlan.suggestedCycles); clearFeedback(); focusOrder(); }}>Подставить {cycleCount(supplyPlan.suggestedCycles)} · <GameAmount resource="parts">{number(supplyPlan.batchParts)}</GameAmount></button>
-                    {supplyPlan.remainingAfterBatch > 0 ? <p>После партии останется произвести {number(supplyPlan.remainingAfterBatch)} деталей.</p> : supplyPlan.surplusParts > 0 && <p>{labCost ? 'После стройки' : 'Сверх поставки'} останется {number(supplyPlan.surplusParts)} {partsLabel(supplyPlan.surplusParts)}.</p>}</>}
+                    {supplyPlan.remainingAfterBatch > 0 ? <p>После партии останется произвести {number(supplyPlan.remainingAfterBatch)} деталей.</p> : supplyPlan.surplusParts > 0 && <p>{forResearch ? 'После запуска исследования' : goalCost ? 'После стройки' : 'Сверх поставки'} останется {number(supplyPlan.surplusParts)} {partsLabel(supplyPlan.surplusParts)}.</p>}</>}
           </>}
-      {labOreGap > 0 && isActive && supplyPlan.suggestedCycles > 0 && <p>На предложенную партию и стройку нужно ещё {number(labOreGap)} руды.
-        {Number(props.resourceRates?.ore) > 0 && <> При текущей добыче это около {duration(labOreGap * 3600 / Number(props.resourceRates?.ore))}</>}</p>}
+      {goalOreGap > 0 && isActive && supplyPlan.suggestedCycles > 0 && <p>На предложенную партию{forResearch ? '' : ' и стройку'} нужно ещё {number(goalOreGap)} руды.
+        {Number(props.resourceRates?.ore) > 0 && <> При текущей добыче это около {duration(goalOreGap * 3600 / Number(props.resourceRates?.ore))}</>}</p>}
     </div>}
 
     {!selected ? <FirstFoundry {...props} /> : <>

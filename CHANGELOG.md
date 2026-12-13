@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.29-beta.1 — Three Pulses
+- Read the shift log on the city map. Follow a signal through the foundry, trading hub and research lab, then investigate the mine and a flight in either order. The combined report uses the colony name and requires no rare drop.
+- Guide the first expedition from access and construction through route costs, return, optional decisions and settlement. Completed flights count retroactively. Keep manual research and supply choices available.
+- Align workshop estimates with the level 3 base, expedition center and mining investigation. The offline play check follows the mining lead and resets the journal.
+- Progress comes from existing game state. No schema, economy, access, reward or payment changes.
+
 ## 1.14.28-beta.1 — First colony, production and research
 - Follow construction and resource shortages from the map, confirm placement before spending and keep the selected research or supply goal when moving to the workshop.
 - Count paid foundry jobs and remaining storage across workshops. Prevent a new charge if even one cycle exceeds effective capacity. Batch suggestions still require a separate launch.

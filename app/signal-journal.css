@@ -1,0 +1,47 @@
+.signalJournal {
+  margin:8px 0 -4px;
+  padding-top:4px;
+  border-top:1px solid var(--line);
+  color:#d5e8ec;
+}
+.signalJournal > summary { color:#d8e8ed; padding-inline:0; line-height:1.35; }
+.signalJournal > summary > svg { flex:none; color:var(--accent); }
+.signalJournal > summary > span { flex:1; min-width:0; }
+.signalJournal > summary small {
+  display:block;
+  margin-bottom:2px;
+  color:var(--accent);
+  font-size:11px;
+  letter-spacing:.03em;
+}
+.signalLog { padding:10px 12px; margin:4px 0 8px; border:1px solid var(--line); border-radius:12px; background:#0c1a23; }
+.signalLog h3 { margin:0; font-size:13px; }
+.signalLog ol { margin:10px 0; padding:0; list-style:none; }
+.signalLog li { position:relative; padding:0 0 10px 17px; color:#b8cbd3; font-size:13px; line-height:1.45; }
+.signalLog li::before { content:""; position:absolute; top:6px; left:1px; border-radius:50%; width:7px; height:7px; background:#54867b; }
+.signalLog li:not(:last-child)::after { content:""; position:absolute; inset:15px auto -4px 4px; width:1px; background:#376058; }
+.signalLog li:last-child { padding-bottom:0; color:#e4eff0; }
+.signalLog li:last-child::before { background:#f4cb89; }
+.signalLog strong { display:block; font-size:12px; color:var(--accent); }
+.signalLog li:last-child strong { color:#f4cb89; }
+.colonyGuide .signalLog p { margin:0; padding-top:10px; border-top:1px solid var(--line); color:#e1eeef; font-size:13px; line-height:1.45; }
+.signalRoutes { display:flex; flex-wrap:wrap; gap:7px; }
+.signalRoutes:not(:empty) { margin-top:10px; }
+.signalRoutes .miniButton {
+  display:flex;
+  align-items:center;
+  flex:1 1 198px;
+  min-width:0;
+  gap:8px;
+  padding:9px;
+  text-align:left;
+  white-space:normal;
+  line-height:1.4;
+  font-size:13px;
+}
+.signalRoutes .miniButton > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.signalRoutes small { display:block; margin-top:2px; color:#b8cbd3; font-size:12px; font-weight:400; }
+@media (max-width:360px) {
+  .signalJournal > summary > svg { width:32px; }
+  .signalLog { padding:8px; }
+}

@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { BuildingArt } from '@/components/BuildingArt';
+import { SignalJournal } from '@/components/SignalJournal';
+import { signalPlan, type FlightProgress } from '@/lib/game/signal-plan';
 import { collectableFoundryJobs } from '@/lib/game/foundry';
 import { creditSource } from '@/lib/game/construction';
 import { BUILDINGS, HQ_UPGRADES } from '@/lib/game/config';
@@ -30,13 +32,15 @@ type Props = {
     labStatus: string;
   };
   plannedResearchKey?: string | null;
+  colonyName?: string;
+  onPlanChange?: (key: string) => void;
   focus?: 'research' | 'supplies';
   onFocusChange?: (focus: 'research' | 'supplies') => void;
-  development?: {
+  development?: FlightProgress & {
     resources: Record<string, unknown>; oreRate?: number; scienceRate?: number; caps?: Record<string, unknown>; escrow?: Record<string, unknown>;
     jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
     supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean;
-    expeditionsEnabled?: boolean; marketEnabled?: boolean;
+    marketEnabled?: boolean;
   };
 };
 
@@ -162,7 +166,7 @@ function remainingTime(endsAt: unknown, now: number) {
   if (!seconds) return 'Время вышло. Проверь готовность здания.';
   return `Осталось ${durationText(seconds)}`;
 }
-export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, research, plannedResearchKey, focus = 'research', onFocusChange, development }: Props) {
+export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRefresh, research, plannedResearchKey: pinnedKey, focus = 'research', onFocusChange, development, onPlanChange, colonyName }: Props) {
   const id = useId();
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -197,13 +201,17 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   const logistics = buildings.find(building => building.type === 'logistics' && building.status === 'active') ?? buildings.find(building => building.type === 'logistics');
   const expeditionCenter = buildings.find(building => building.type === 'expedition_center' && building.status === 'active') ?? buildings.find(building => building.type === 'expedition_center');
   const otherBuildingPending = ['building', 'upgrading'].includes(logistics?.status ?? '') || ['building', 'upgrading'].includes(expeditionCenter?.status ?? '');
+  const expeditionsEnabled = development?.expeditionsEnabled !== false;
+  const { flight, plannedResearchKey, followFlight, followMine, completedKeys, completedSet } =
+    signalPlan({ buildings, research, development, pinnedKey, now });
+  const flightEnd = flight.kind === 'active' ? flight.endsAt : null;
 
   useEffect(() => {
-    if (!pending && !Number.isFinite(due) && !(completed && (currentResearch || labPending || hq?.status === 'upgrading' || otherBuildingPending))) return;
+    if (!pending && !Number.isFinite(due) && !(completed && (flightEnd || currentResearch || labPending || hq?.status === 'upgrading' || otherBuildingPending))) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [due, pending?.id, pending?.completes_at, completed, currentResearch?.research_key, currentResearch?.completes_at, labPending?.id, labPending?.completes_at, hq?.status, hq?.completes_at, otherBuildingPending, logistics?.id, logistics?.completes_at, expeditionCenter?.id, expeditionCenter?.completes_at]);
+  }, [due, pending?.id, pending?.completes_at, completed, flightEnd, currentResearch?.research_key, currentResearch?.completes_at, labPending?.id, labPending?.completes_at, hq?.status, hq?.completes_at, otherBuildingPending, logistics?.id, logistics?.completes_at, expeditionCenter?.id, expeditionCenter?.completes_at]);
 
   useEffect(() => {
     if (!feedback || feedback.error) return;
@@ -231,10 +239,11 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
   if (!tutorial) return null;
 
   const catalog = Array.isArray(research?.catalog) ? research.catalog : [];
-  const completedKeys = Array.isArray(research?.completed) ? research.completed : [];
-  const completedSet = new Set(completedKeys);
   const activeTechnology = catalog.find((item) => item.key === currentResearch?.research_key);
-  const expeditionsEnabled = development?.expeditionsEnabled !== false;
+  const journal = <SignalJournal colonyName={colonyName} tutorialStep={step} conditionMet={canClaim}
+    graduated={completed} labStatus={labStatus}
+    completed={completedSet} catalog={catalog} flight={flight} centerPending={!!expeditionCenter} busy={locked}
+    target={pinnedKey} onPlanChange={onPlanChange} onAction={onAction} onRefresh={onRefresh} />;
   const suggestions = catalog.filter(item => !completedSet.has(item.key)
     && (expeditionsEnabled || item.branch !== 'exploration')
     && (development?.marketEnabled !== false || item.unlockFeature !== 'market'));
@@ -242,7 +251,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     ? ['basic_theory', 'expedition_protocols', 'deep_navigation', 'thermal_recovery', 'extraction_ai', 'deep_drilling']
     : ['basic_theory', 'extraction_ai', 'solar_lattice', 'compact_storage', 'deep_drilling', 'thermal_recovery'];
   const suggestedKey = priority.find(key => suggestions.some(item => item.key === key)) ?? suggestions[0]?.key;
-  const targetKey = plannedResearchKey ?? suggestedKey;
+  const targetKey = plannedResearchKey ?? (followMine ? 'extraction_ai' : suggestedKey);
   const plan = targetKey && !completedSet.has(targetKey)
     ? buildResearchPlan(targetKey, catalog, completedKeys, currentResearch?.research_key) : null;
   const allResearched = catalog.length > 0 && catalog.every((item) => completedSet.has(item.key));
@@ -255,7 +264,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     ? 'Выбранная цель уже изучена. Выбери следующую технологию в исследованиях.'
     : 'Посмотри ветки исследований и выбери, что сейчас полезнее твоей колонии.';
   let nextRefresh = false;
-  const nextWaiting: { title: string; endsAt: unknown; kind: 'building' | 'research' }[] = [];
+  const nextWaiting: { title: string; endsAt: unknown; kind: 'building' | 'research' | 'flight' }[] = [];
 
   if (hqLevel < BUILDINGS.research_lab.unlockHq) {
     nextTitle = `Улучши базу до уровня ${BUILDINGS.research_lab.unlockHq}`;
@@ -267,7 +276,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       nextHint = 'Улучшение уже запущено. После завершения можно будет построить исследовательский центр.';
       nextWaiting.push({ title: 'Центр колонии улучшается', endsAt: hq.completes_at, kind: 'building' });
     }
-  } else if (currentResearch) {
+  } else if (currentResearch && !(followFlight && (flight.kind === 'event' || flight.kind === 'ready'))) {
     const ready = new Date(currentResearch.completes_at).getTime() <= now;
     nextRefresh = ready;
     nextEyebrow = ready ? 'Готово к проверке' : 'Сейчас исследуется';
@@ -278,6 +287,43 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     nextLabel = ready ? 'Обновить результат' : 'К исследованию';
     nextWaiting.push({ title: 'Готовность технологии', endsAt: currentResearch.completes_at, kind: 'research' });
     if (labPending) nextWaiting.push({ title: labPending.status === 'upgrading' ? 'Центр улучшается' : 'Центр строится', endsAt: labPending.completes_at, kind: 'building' });
+  } else if (followFlight && flight.kind === 'build') {
+    nextEyebrow = 'Первый вылет';
+    nextTitle = expeditionCenter ? `Центр экспедиций ${expeditionCenter.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй центр экспедиций';
+    nextWhy = 'Отсюда можно отправить аппарат за пределы города и проверить, слышен ли там сигнал.';
+    nextHint = 'После строительства выбери маршрут. На запуск понадобится отдельный запас энергии.';
+    nextAction = expeditionCenter ? 'expeditions' : 'build_expedition_center';
+    nextLabel = expeditionCenter ? 'К экспедициям' : 'Выбрать место';
+    if (expeditionCenter) nextWaiting.push({ title: 'Центр экспедиций', endsAt: expeditionCenter.completes_at, kind: 'building' });
+  } else if (followFlight && flight.kind === 'launch') {
+    nextEyebrow = `Первый вылет · ${durationText(flight.route.durationSec)}`;
+    nextTitle = flight.route.name;
+    nextWhy = 'Для проверки сигнала подойдёт любой маршрут. Начни с короткого вылета.';
+    nextHint = 'Открытие маршрутов бесплатно. Для отправки нажми «Отправить экспедицию», а после возвращения забери добычу.';
+    nextAction = 'expeditions';
+    nextLabel = 'К маршрутам';
+  } else if (followFlight && flight.kind !== 'research') {
+    nextEyebrow = 'Первый вылет';
+    nextAction = 'expeditions';
+    nextWhy = 'Аппарат уже отправлен. Запускать второй для проверки сигнала не нужно.';
+    nextHint = 'Сверь добычу со свободным местом на складе. Запись появится в журнале после получения груза.';
+    if (flight.kind === 'active') {
+      nextTitle = 'Аппарат в пути';
+      nextLabel = 'Показать вылет';
+      nextWaiting.push({ title: 'До возвращения', endsAt: flight.endsAt, kind: 'flight' });
+    } else if (flight.kind === 'event') {
+      nextTitle = 'Экспедиции нужно решение';
+      nextLabel = 'Сравнить варианты';
+      nextWhy = 'Аппарат вернулся с сообщением. Проверь расходы и награды каждого варианта перед выбором.';
+    } else if (flight.kind === 'ready') {
+      nextTitle = 'Аппарат вернулся';
+      nextLabel = 'Проверить добычу';
+    } else {
+      nextTitle = 'Проверь данные экспедиции';
+      nextWhy = 'Обнови данные, чтобы уточнить состояние вылета и доступные маршруты.';
+      nextLabel = 'Обновить данные';
+      nextRefresh = true;
+    }
   } else if (allResearched) {
     const project = development?.supplyGoal;
     nextTitle = project && !project.completed ? 'Снабжай колонию' : 'Развивай город и производство';
@@ -306,24 +352,18 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     nextHint = target?.unlockBuilding ? 'Открой карточку технологии, чтобы выбрать постройку нового здания.' : target?.unlockRecipe ? 'Открой карточку технологии и перейди к новому рецепту плавки.' : target?.unlockFeature ? 'Открой карточку технологии и перейди к новой возможности колонии.' : 'Можно выбрать новую цель в плане развития.';
     nextAction = `research:${plannedResearchKey}`;
     nextLabel = target?.unlockBuilding || target?.unlockRecipe || target?.unlockFeature ? 'Использовать технологию' : 'Сменить цель';
-  } else if (!plannedResearchKey && completedSet.has('basic_theory') && hqLevel >= 3 && development?.supplyGoal && logistics?.status !== 'active') {
+  } else if (!followFlight && !followMine && !plannedResearchKey && completedSet.has('basic_theory') && hqLevel >= 3 && development?.supplyGoal && logistics?.status !== 'active') {
     nextTitle = logistics ? `Логистический центр ${logistics.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй логистический центр';
     nextWhy = 'Логистический центр открывает проекты: поставляй произведённые ресурсы и получай кредиты, науку и титулы по этапам.';
     nextHint = logistics ? 'Поставки начнутся после завершения работ. Уже принятые поставки сохраняются.' : 'Это один из вариантов развития. Другую цель можно выбрать в исследованиях.';
     nextAction = logistics ? 'supplies' : 'build_logistics';
     nextLabel = logistics ? 'К поставкам' : 'Выбрать место';
     if (logistics) nextWaiting.push({ title: 'Логистический центр', endsAt: logistics.completes_at, kind: 'building' });
-  } else if (!plannedResearchKey && completedSet.has('basic_theory') && development?.supplyGoal && !development.supplyGoal.completed && logistics?.status === 'active') {
+  } else if (!followFlight && !followMine && !plannedResearchKey && completedSet.has('basic_theory') && development?.supplyGoal && !development.supplyGoal.completed && logistics?.status === 'active') {
     nextTitle = 'Выпусти ресурсы для проекта';
     nextWhy = development.supplyGoal.description;
     nextHint = 'Выбери «Снабжение» выше: увидишь, сколько ещё доставить и какая часть деталей уже оплачена в очередях.';
     nextAction = 'supplies'; nextLabel = 'Выбрать этап';
-  } else if (!plannedResearchKey && expeditionsEnabled && completedSet.has('expedition_protocols') && expeditionCenter?.status !== 'active') {
-    nextTitle = expeditionCenter ? `Центр экспедиций ${expeditionCenter.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Построй центр экспедиций';
-    nextWhy = 'Работающий центр позволяет отправлять аппараты за ресурсами, наукой и артефактами. Открытая технология сама не строит здание.';
-    nextHint = 'Сначала проверь строительство центра, затем выбери маршрут. Запуск экспедиции оплачивается отдельно.';
-    nextAction = expeditionCenter ? 'expeditions' : 'build_expedition_center'; nextLabel = expeditionCenter ? 'К экспедициям' : 'Выбрать место';
-    if (expeditionCenter) nextWaiting.push({ title: 'Центр экспедиций', endsAt: expeditionCenter.completes_at, kind: 'building' });
   } else if (plan?.next) {
     nextEyebrow = plannedResearchKey && plan.next.key !== plan.target.key ? `К цели «${plan.target.name}»` : plannedResearchKey ? 'План развития' : 'Вариант развития';
     nextTitle = plan.next.name;
@@ -373,6 +413,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         {stage && <div className="colonyGoalReward"><span>Награда этапа</span><strong>{(['credits', 'science', 'crystals'] as const).filter(resource => stage.reward[resource] > 0).map(resource => <GameAmount key={resource} resource={resource}>{stage.reward[resource].toLocaleString('ru-RU')}</GameAmount>)}{stage.reward.cosmeticIds.length > 0 && <span><GameIcon name="trophy" size={14} />Памятный титул</span>}</strong></div>}
         {!supplyGoal.completed && !supplyGoal.ready && <><GoalNeeds budget={budget} partial onAction={onAction} buildings={buildings} />{development.supplyUnlocked === false && <p className="colonyGoalStorage">Нужны работающий логистический центр и база ур. 3.</p>}
           <details className="gameDetails"><summary>Условия поставки</summary><p>{supplyGoal.description}</p><p>Можно доставлять частями. Срока сдачи нет.</p></details></>}
+        {journal}
       </section>;
     }
     const waiting = nextWaiting[0];
@@ -381,7 +422,8 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     const actionLabel = !nextRefresh && refreshAction ? 'Проверить готовность' : nextLabel;
     let nextCost: GoalCost | null = null;
     if (!waiting) {
-      if (nextAction === 'build_lab') nextCost = BUILDINGS.research_lab.baseBuildCost;
+      if (nextAction === 'expeditions' && flight.kind === 'launch') nextCost = flight.route.cost;
+      else if (nextAction === 'build_lab') nextCost = BUILDINGS.research_lab.baseBuildCost;
       else if (nextAction === 'build_logistics') nextCost = BUILDINGS.logistics.baseBuildCost;
       else if (nextAction === 'build_expedition_center') nextCost = BUILDINGS.expedition_center.baseBuildCost;
       else if (nextAction === 'upgrade_hq' && hq?.status === 'active') nextCost = hq.nextUpgrade?.cost ?? null;
@@ -394,7 +436,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
     const budget = nextCost && development ? goalBudget({ cost: nextCost, ...development, buildings }) : null;
     let primary = { action: nextAction, label: actionLabel };
     let preparation = '';
-    if (budget && nextAction === 'build_lab') {
+    if (budget && (nextAction === 'build_lab' || nextAction === 'build_expedition_center' || nextAction === 'expeditions')) {
       const queued = partsArrival(budget.missing.parts ?? 0, buildings, development);
       if (budget.storageLimits.length) {
         const expand = budget.storageLimits.some(limit => limit.required > limit.capacity);
@@ -412,6 +454,9 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
       } else if (budget.missing.ore) {
         const recovery = oreRecovery(budget, buildings, development?.oreRate);
         if (recovery) { primary = recovery; preparation = recovery.note; }
+      } else if (budget.missing.energy) {
+        primary = { action: preparationAction(buildings, ['solar', 'solar_array']), label: 'К источнику энергии' };
+        preparation = 'Для вылета нужна энергия. Проверь выработку в городе.';
       }
     } else if (budget?.missing.science && development?.scienceRate && development.scienceRate > 0) {
       preparation = `При текущей скорости науки хватит примерно через ${durationText(3600 * budget.missing.science / development.scienceRate)}`;
@@ -432,6 +477,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <p>{nextHint}</p>
         {nextWaiting.slice(1).map((item, index) => <p className="colonyNextStepExtraTimer" key={`${item.kind}-${index}`}><GameIcon name="clock" size={14} />{item.title}: {remainingTime(item.endsAt, now)}</p>)}
       </details>
+      {journal}
     </section>;
   }
   const rewards = Object.entries(current?.reward ?? {}).filter(([resource, amount]) => resource !== 'cosmeticId' && typeof amount === 'number' && amount > 0);
@@ -489,6 +535,7 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
         <p>{recovery ? `Когда руды хватит, здесь появится кнопка «${text(current?.actionLabel, fallback.label)}».` : hint}</p>
       </details>}
     </div>
+    {journal}
     {feedback && <div className={`notice onboardingFeedback${feedback.error ? ' error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</div>}
   </section>;
 }
