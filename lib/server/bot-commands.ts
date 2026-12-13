@@ -137,7 +137,7 @@ const defaultReplies = {
 };
 
 type Button = { text: string; web_app: { url: string } } | { text: string; url: string };
-export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, env: NodeJS.ProcessEnv = process.env) {
+export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, env: NodeJS.ProcessEnv = process.env, supportBot: string | null = null) {
   const username = botUsername(env);
   if (!update.privateChat) {
     return {
@@ -154,12 +154,14 @@ export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, e
     ? { text: 'Играть', url: `https://t.me/${username}?startapp=${encodeURIComponent(update.argument)}` }
     : { text: 'Играть', web_app: { url: appUrl.toString() } };
   const buttons: Button[][] = [[launch]];
+  const supportChat = colonyGames && supportBot === 'ColonyHelpBot'
+    ? { text: 'Написать в поддержку', url: 'https://t.me/ColonyHelpBot?start=game' } : undefined;
   let text: string;
   if (update.command === 'paysupport') {
     const supportUrl = publicHttpsUrl(env.SUPPORT_URL);
     if (env.SUPPORT_URL && !supportUrl) throw new Error('SUPPORT_URL must be a public HTTPS URL');
     text = 'Покупки за Telegram Stars\n\nЗвёзды списались, а покупка не появилась? Нажми «Проверить покупки» в магазине.';
-    // Keep receipts out of the public chat and the as-yet unverified support bot.
+    // The verified bot is handled separately. Keep payment details out of the public forum.
     if (supportUrl && !(colonyGames && /ColonyRelay|ColonyHelpBot/i.test(supportUrl.href))) {
       buttons.push([{ text: 'Помощь с покупкой', url: supportUrl.href }]);
       text += '\n\nЕсли проверка недоступна или не помогла, нажми «Помощь с покупкой».';
@@ -167,10 +169,19 @@ export function buildBotReply(update: Extract<BotUpdate, { kind: 'command' }>, e
       text += '\n\nЕсли проверка недоступна или не помогла, открой «Связи» → «Настройки» → «Обратная связь» и выбери «Платёж».';
     }
     text += ' Укажи дату, товар и номер платежа из чека Telegram.';
-    if (colonyGames) text += `\n\nЕсли игра не открывается, напиши на ${supportEmail}. Пароли и коды входа никому не отправляй.`;
+    if (supportChat && buttons.length === 1) {
+      buttons.push([supportChat]);
+      text += `\n\nМожно написать в поддержку. Сообщения в Telegram иногда задерживаются. Чеки и личные данные отправляй только на ${supportEmail}. Пароли и коды входа никому не отправляй.`;
+    } else if (colonyGames) {
+      text += `\n\nЕсли игра не открывается, напиши на ${supportEmail}. Пароли и коды входа никому не отправляй.`;
+    }
   } else if (colonyGames) {
     buttons.push([{ text: '📡 Ретранслятор · Чат игроков', url: `https://t.me/${playersChat}` }]);
-    text = `${colonyGamesReplies[update.command]}\n\nСоветы и поиск альянса в @${playersChat}\nНужна помощь? Пиши на ${supportEmail}\n\nДанные игрока и закрытие аккаунта\n${new URL('/legal', appUrl).href}`;
+    if (supportChat) buttons.push([supportChat]);
+    const contact = supportChat
+      ? `Сообщения в Telegram иногда задерживаются. Можно написать на ${supportEmail}.`
+      : `Нужна помощь? Пиши на ${supportEmail}`;
+    text = `${colonyGamesReplies[update.command]}\n\nСоветы и поиск альянса в @${playersChat}\n\n${contact}\n\nДанные игрока и закрытие аккаунта\n${new URL('/legal', appUrl).href}`;
   } else {
     text = defaultReplies[update.command];
   }

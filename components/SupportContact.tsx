@@ -6,7 +6,7 @@ import styles from './SupportContact.module.css';
 import { AccountClosureControls } from './AccountClosureControls';
 
 const SUPPORT_EMAIL = 'colonygamehelpdesk@yandex.com';
-const SUPPORT_SUBJECT = encodeURIComponent('COLONY: поддержка и персональные данные');
+const SUPPORT_SUBJECT = encodeURIComponent('Colony Games · Поддержка и персональные данные');
 
 function openSupportChat(event: MouseEvent<HTMLAnchorElement>, chat: string) {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -43,7 +43,7 @@ function GameSupport() {
   return <div className={styles.gameSupport}>
     <a className={styles.button} href={chat} target="_blank" rel="noopener noreferrer"
       aria-describedby={hint} onClick={event => openSupportChat(event, chat)}>Написать в поддержку</a>
-    <p className={styles.hint} id={hint}>Чат в Telegram для вопросов об игре. Не отправляй туда коды и личные данные.</p>
+    <p className={styles.hint} id={hint}>Сообщения в Telegram могут задерживаться. Не отправляй туда коды и личные данные. По вопросам игры можно написать и на почту.</p>
   </div>;
 }
 

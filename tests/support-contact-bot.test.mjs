@@ -37,8 +37,9 @@ async function mount(t) {
 
 test('email, account proof and legal options work before the bot is available', () => {
   const markup = renderToStaticMarkup(createElement(SupportContact, { authenticated: true }));
-  assert.doesNotMatch(markup, /t\.me\/|Написать в поддержку/);
-  assert.match(markup, /mailto:colonygamehelpdesk@yandex\.com/);
+  assert.doesNotMatch(markup, /t\.me\/|Написать в поддержку|могут задерживаться/);
+  const subject = encodeURIComponent('Colony Games · Поддержка и персональные данные');
+  assert.ok(markup.includes(`mailto:colonygamehelpdesk@yandex.com?subject=${subject}`));
   assert.match(markup, /href="\/legal"/);
   assert.match(markup, /Закрытие аккаунта и удаление данных/);
   assert.match(markup, /только на почту поддержки/);
@@ -93,7 +94,10 @@ test('only a successful Telegram handoff cancels normal browser navigation', asy
   assert.equal(anchor.getAttribute('href'), link);
   assert.equal(anchor.getAttribute('target'), '_blank');
   assert.equal(anchor.getAttribute('rel'), 'noopener noreferrer');
-  assert.match(host.textContent, /Не отправляй туда коды/);
+  const hint = host.querySelector(`[id="${anchor.getAttribute('aria-describedby')}"]`);
+  assert.match(hint.textContent, /Сообщения в Telegram могут задерживаться/);
+  assert.match(hint.textContent, /Не отправляй туда коды и личные данные/);
+  assert.match(hint.textContent, /на почту/);
   const click = options => anchor.dispatchEvent({ type: 'click', button: 0, ...options });
   assert.equal(click(), true);
   const calls = [];

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -176,6 +178,7 @@ const paymentsUrl = await compile('../lib/server/payments.ts', {
 const { POST } = await import(await compile('../app/api/telegram/webhook/route.ts', {
   'next/server': stubs, '@/lib/server/db': stubs, '@/lib/server/errors': stubs, '@/lib/server/payments': paymentsUrl,
   '@/lib/server/bot-commands': commandsUrl, '@/lib/server/telegram-api': apiUrl,
+  '@/lib/server/support-config': await compile('../lib/server/support-config.ts'),
   '@/lib/server/account-closure': stubs, '@/scripts/privacy/lib/case-store.mjs': stubs,
 }));
 
@@ -311,4 +314,41 @@ test('successful payment rejects amount or payer mismatch without granting items
   assert.equal((await POST(request(wrongPayer))).status, 500);
   assert.equal(state.purchases[0].status, 'created');
   assert.equal(state.premiumGrants, 0);
+});
+
+test('private game commands follow the same publication switch as the support screen', async t => {
+  setup(t);
+  const dir = await fs.mkdtemp(join(tmpdir(), 'colony-command-'));
+  const settings = { COLONY_SUPPORT_DIR: dir, COLONY_SUPPORT_DATA: dir, ADMIN_TELEGRAM_IDS: '77777', SUPPORT_URL: '' };
+  const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  t.after(async () => {
+    for (const [k, v] of Object.entries(old)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const cfg = { username: 'ColonyHelpBot', botId: 55555, ownerId: 77777, secret: 'private-test-value-for-test-only-abcde' };
+  Object.assign(process.env, settings, { BOT_USERNAME: 'colony_city_game_bot' });
+  await fs.writeFile(join(dir, 'bot.json'), JSON.stringify(cfg));
+  const reply = async (text, chat) => (await POST(request(message({ text }, chat)))).json();
+  const link = { text: 'Написать в поддержку', url: 'https://t.me/ColonyHelpBot?start=game' };
+  for (const published of ['123', '55555', '456']) {
+    await fs.writeFile(join(dir, 'published'), published);
+    for (const command of ['/start ref_123', '/help', '/paysupport']) {
+      const result = await reply(command);
+      const buttons = result.reply_markup.inline_keyboard.flat();
+      assert.equal(buttons[0].text, 'Играть');
+      if (command.includes('ref_123')) assert.match(buttons[0].url, /startapp=ref_123$/);
+      assert.match(result.text, /colonygamehelpdesk@yandex\.com/);
+      if (published === '55555') {
+        assert.deepEqual(buttons.at(-1), link);
+        assert.match(result.text, /задержива/);
+        if (command === '/paysupport') assert.doesNotMatch(JSON.stringify(result), /ColonyRelay/);
+      } else assert.doesNotMatch(JSON.stringify(result), /ColonyHelpBot/);
+      assert.doesNotMatch(JSON.stringify(result), /77777|55555|private-test|COLONY|—/);
+    }
+    assert.doesNotMatch(JSON.stringify(await reply('/help', { id: -22, type: 'group' })), /ColonyHelpBot/);
+  }
+  assert.equal(state.api.length, 0);
 });

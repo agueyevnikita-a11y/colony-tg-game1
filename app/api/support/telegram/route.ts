@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { publishedSupportBot, supportConfig } from '@/lib/server/support-config';
 import { matchesWebhookSecret } from '@/lib/server/telegram-api';
 import { handleSupportUpdate } from '@/lib/server/support-bot';
 import { openSupportStore } from '@/lib/server/support-store';
@@ -11,29 +10,8 @@ export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
 const empty = (status = 200) => new Response(null, { status, headers });
 
-async function config() {
-  const directory = process.env.COLONY_SUPPORT_DIR;
-  const data = process.env.COLONY_SUPPORT_DATA;
-  if (!directory || !data) return;
-  const raw = JSON.parse(await readFile(join(directory, 'bot.json'), 'utf8'));
-  const { ownerId, botId, secret, username } = raw;
-  if (username !== 'ColonyHelpBot' || !Number.isSafeInteger(botId) || botId <= 0 ||
-      !Number.isSafeInteger(ownerId) || ownerId <= 0 || botId === ownerId ||
-      !process.env.ADMIN_TELEGRAM_IDS?.split(',').some(id => id.trim() === String(ownerId)) ||
-      typeof secret !== 'string' || !/^[a-zA-Z0-9_-]{32,128}$/.test(secret) ||
-      secret === process.env.TELEGRAM_WEBHOOK_SECRET) return;
-  return { directory, data, ownerId, botId, secret, username };
-}
-
-// Never publish a chat link before the owner verified private message delivery.
 export async function GET() {
-  try {
-    const cfg = await config();
-    if (cfg && (await readFile(join(cfg.directory, 'published'), 'utf8')).trim() === String(cfg.botId)) {
-      return Response.json({ username: cfg.username }, { headers });
-    }
-  } catch { /* Email stays available while support is offline. */ }
-  return Response.json({ username: null }, { headers });
+  return Response.json({ username: await publishedSupportBot() }, { headers });
 }
 
 async function body(request: Request) {
@@ -57,7 +35,7 @@ async function body(request: Request) {
 export async function POST(request: Request) {
   const incoming = request.headers.get('x-telegram-bot-api-secret-token');
   if (!incoming) return empty(401);
-  const cfg = await config().catch(() => undefined);
+  const cfg = await supportConfig().catch(() => undefined);
   if (!cfg) return empty(503);
   if (!matchesWebhookSecret(incoming, cfg.secret)) return empty(401);
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return empty(415);

@@ -3,6 +3,7 @@ import { sql } from '@/lib/server/db';
 import { logErrorEvent } from '@/lib/server/errors';
 import { fulfillPurchase, markRefundedPurchase } from '@/lib/server/payments';
 import { botUsername, buildBotReply, parseBotUpdate } from '@/lib/server/bot-commands';
+import { publishedSupportBot } from '@/lib/server/support-config';
 import { callTelegramApi, matchesWebhookSecret, withDeadline } from '@/lib/server/telegram-api';
 import { lockAccountIdentity } from '@/lib/server/account-closure';
 import { readAccountCase, isClosedCase } from '@/scripts/privacy/lib/case-store.mjs';
@@ -59,7 +60,9 @@ export async function POST(request: Request) {
     if (update.kind === 'command') {
       // Telegram executes this method from the webhook response without an outbound API request.
       // Delivery results are unavailable in this mode; payments keep their verified API flow.
-      return NextResponse.json({ method: 'sendMessage', ...buildBotReply(update) });
+      const support = update.privateChat && botUsername()?.toLowerCase() === 'colony_city_game_bot'
+        ? await publishedSupportBot() : null;
+      return NextResponse.json({ method: 'sendMessage', ...buildBotReply(update, process.env, support) });
     } else if (update.kind === 'write_access_allowed') {
       await sql.begin(async tx=>{
         const key=await lockAccountIdentity(tx,update.userId);

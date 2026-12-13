@@ -37,6 +37,7 @@ const { POST: invoice } = await import(compile('../app/api/payments/invoice/rout
 }));
 const { POST: webhook } = await import(compile('../app/api/telegram/webhook/route.ts', {
   ...common, '@/lib/server/errors': stubs, '@/lib/server/payments': stubs,
+  '@/lib/server/support-config': compile('../lib/server/support-config.ts'),
   '@/lib/server/account-closure': stubs, '@/scripts/privacy/lib/case-store.mjs': stubs,
   '@/lib/server/telegram-api': compile('../lib/server/telegram-api.ts'),
   '@/lib/server/bot-commands': compile('../lib/server/bot-commands.ts'),
