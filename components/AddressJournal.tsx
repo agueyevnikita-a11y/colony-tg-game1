@@ -10,6 +10,7 @@ type Props = {
   busy: boolean;
   journalRef?: React.Ref<HTMLDetailsElement>;
   onAction: (key: string) => void;
+  onShift?: () => void;
 };
 
 const letters = {
@@ -31,7 +32,7 @@ const letters = {
   },
 };
 
-export function AddressJournal({ game, busy, journalRef, onAction }: Props) {
+export function AddressJournal({ game, busy, journalRef, onAction, onShift }: Props) {
   const story = addressStory(game);
   if (!story) return null;
   const { cargo, dawn, complete, branches, unlocked } = story;
@@ -81,6 +82,9 @@ export function AddressJournal({ game, busy, journalRef, onAction }: Props) {
           К исследованиям<GameIcon name="arrow" size={15} />
         </button>
       </>}
+      {onShift && <button type="button" className="miniButton" data-address-action="firstShift" disabled={busy} onClick={onShift}>
+        К первой смене<GameIcon name="arrow" size={15} />
+      </button>}
     </div>
   </details>;
 }

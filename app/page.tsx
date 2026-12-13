@@ -28,6 +28,8 @@ import { ColonyWelcome } from '@/components/ColonyWelcome';
 import { SupportContact } from '@/components/SupportContact';
 import { MinePayback } from '@/components/MinePayback';
 import { minuteStory } from '@/lib/game/minute-story';
+import { FirstShift } from '@/components/FirstShift';
+import { firstShift } from '@/lib/game/first-shift';
 import { AddressJournal } from '@/components/AddressJournal';
 import { addressStory } from '@/lib/game/address-story';
 import { useSupplyTarget } from '@/lib/client/use-supply-target';
@@ -204,10 +206,12 @@ export default function Home() {
   const invoiceOpening = useRef(false);
   const navigationToTop = useRef(false);
   const [guideNavigationVersion, setGuideNavigationVersion] = useState(0);
+  const firstShiftRef = useRef<HTMLDetailsElement>(null);
+  const shiftPlacement = useRef<{ owner: string; type: string } | null>(null);
   const addressRef = useRef<HTMLDetailsElement>(null);
   const stationRef = useRef<HTMLDetailsElement>(null);
   const journalRef = useRef<HTMLDetailsElement>(null);
-  const guideNavigationPending = useRef<'journal' | 'station' | 'address' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
+  const guideNavigationPending = useRef<'journal' | 'station' | 'address' | 'firstShift' | 'picker' | 'map' | 'production' | 'contracts' | 'research' | 'build' | 'events' | 'publicCity' | null>(null);
   const publicCityRef = useRef<HTMLElement>(null);
   const colonyEventsRef = useRef<HTMLDivElement>(null);
   const contractsRef = useRef<HTMLDivElement>(null);
@@ -248,6 +252,7 @@ export default function Home() {
     tab === 'city' && subsections.city === 'contracts' && supplyView === 'projects',
     tab === 'build' && subsections.build === 'expeditions');
   const stationStory = game ? minuteStory(game) : null;
+  const chapter = useMemo(() => firstShift(game), [game]);
   const hasAddress = stationStory?.complete && !!addressStory(game);
   const selectedSupplyKey = supplyFocus.owner === planOwner ? supplyFocus.key : null;
   const selectedSupply = supplyProjects.find(project => project.id === selectedSupplyKey)
@@ -470,11 +475,11 @@ export default function Home() {
   useEffect(() => {
     const target = guideNavigationPending.current;
     if (inspectorOpen && target === 'map') { guideNavigationPending.current = null; return; }
-    const refs = { address: addressRef, station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
+    const refs = { firstShift: firstShiftRef, address: addressRef, station: stationRef, journal: journalRef, map: cityMapRef, production: productionPanelRef, contracts: contractsRef, research: researchPanelRef, build: buildingCatalogRef, events: colonyEventsRef, publicCity: publicCityRef };
     const element = target === 'picker' ? contractsRef.current?.querySelector<HTMLDetailsElement>('.supplyPicker') : target ? refs[target].current : null;
     if (element) {
       guideNavigationPending.current = null;
-      if (target === 'address' || target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
+      if (target === 'firstShift' || target === 'address' || target === 'station' || target === 'journal' || target === 'picker') (element as HTMLDetailsElement).open = true;
       element.setAttribute('tabindex', '-1');
       element.focus({ preventScroll: true });
       element.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -503,7 +508,7 @@ export default function Home() {
     if (action === 'build_lab') return beginPlacement('research_lab');
     if (action === 'build_logistics') return beginPlacement('logistics');
     if (action === 'build_expedition_center') return beginPlacement('expedition_center');
-    if (action === 'journal' || action === 'station' || action === 'address') {
+    if (action === 'journal' || action === 'station' || action === 'address' || action === 'firstShift') {
       setSelectedBuildingId(null);
       showSection('city', 'map');
       guideNavigationPending.current = action;
@@ -947,8 +952,17 @@ export default function Home() {
     return false;
   }
 
-  function beginPlacement(type: string) {
+  function returnToShift() {
+    if (shiftPlacement.current?.owner === planOwner && shiftPlacement.current.type === placementType && chapter) {
+      guideNavigationPending.current = 'firstShift';
+      setGuideNavigationVersion(version => version + 1);
+    }
+    shiftPlacement.current = null;
+  }
+
+  function beginPlacement(type: string, fromShift = false) {
     if (!canPlaceOnMap()) return;
+    shiftPlacement.current = fromShift ? { owner: planOwner, type } : null;
     const site = tab === 'build' && subsections.build === 'buildings' ? activeSite : null;
     setPlanningCell(site);
     setPlacementType(type);
@@ -1011,6 +1025,7 @@ export default function Home() {
 
   function cancelMapAction() {
     if (busy || placementGuard.current) return;
+    returnToShift();
     returnToGuide.current = Boolean(placementType && game?.tutorial?.current?.targetBuilding === placementType);
     setMapSite(null);
     setPlanningCell(null);
@@ -1033,6 +1048,7 @@ export default function Home() {
           ? await constructionAction('map', '/api/game/decor/place', { type: decorPlacementType, x, y }, 'Декор размещён.')
           : await constructionAction('map', '/api/game/build', { type: placementType, x, y }, 'Строительство начато.');
       if (!success || settingsOwner.current !== planOwner) return;
+      returnToShift();
       returnToGuide.current = Boolean(placementType && game?.tutorial?.current?.targetBuilding === placementType);
       setPlanningCell(null);
       setPlacementType(null);
@@ -1182,6 +1198,8 @@ export default function Home() {
         value={subsections[tab]} onChange={openSubsection} />
 
       {shift.report && !editingMap && <ShiftReport report={shift.report} onDismiss={shift.dismiss}
+        onShift={chapter?.phase === 'open' && shift.report.completedBuildings.some(type => ['hq', 'habitat', 'mine', 'deep_mine'].includes(type))
+          ? () => navigateGuide('firstShift') : undefined}
         onView={tab === 'city' && subsections.city === 'map' ? undefined : () => {
           openSection('city'); showSectionFromGuide('city', 'map');
         }}
@@ -1194,6 +1212,7 @@ export default function Home() {
               questCredits: story?.expenses || flightProgress.needsLogistics ? questCreditOffers(game, Date.now()) : undefined, offlineCapHours: game.offlineCapHours,
               caps: game.caps, escrow: game.escrow, jobs: game.activeJobs ?? [],
               supplyGoal: game.supplyProjects?.available ? selectedSupply : null, allSupplied: supplyProjects.length > 0 && supplyProjects.every(p => p.completed),
+              firstShift: chapter && !chapter.finale ? chapter.phase : undefined,
               supplyUnlocked: game.supplyProjects?.unlocked }}
         onAction={navigateGuide} onRefresh={() => { void refresh(); }}
         onClaim={async () => { try { await api('/api/game/tutorial/claim'); } catch (error) { setMessage(''); throw error; } }} />}
@@ -1201,7 +1220,19 @@ export default function Home() {
       {tab === 'city' && subsections.city === 'map' && !editingMap &&
         <><MinuteJournal hasAddress={hasAddress} journalRef={stationRef} key={'minute:' + planOwner} game={game} busy={busy} onAction={navigateGuide} />
           {hasAddress && <AddressJournal journalRef={addressRef} key={'address:' + planOwner}
-            game={game} busy={busy} onAction={navigateGuide} />}</>}
+            game={game} busy={busy} onAction={navigateGuide} onShift={chapter ? () => navigateGuide('firstShift') : undefined} />}
+        </>}
+      {tab === 'city' && subsections.city === 'map' && chapter && <div hidden={editingMap}>
+          <FirstShift game={game} key={'first-shift:' + planOwner} story={chapter} busy={busy}
+            journalRef={firstShiftRef} onAction={navigateGuide} onRefresh={() => { void refresh(); }}
+            onPlan={game.supplyProjects?.unlocked && !cargo.cargoDraft
+              ? () => compareTarget(upgradeTarget(chapter.hq.id, 4)) : undefined}
+            onPrepare={type => {
+              if (earnings.action === 'contracts') comparison.onSelectTarget('build:' + type);
+              navigateGuide(earnings.action);
+            }}
+            onBuild={type => beginPlacement(type, true)} />
+      </div>}
 
       {tab === 'city' && <>
         {subsections.city === 'map' && <div data-section-panel="city-map">
@@ -1569,7 +1600,7 @@ export default function Home() {
           }}
           onBuildLab={() => beginPlacement('research_lab')}
           onContracts={() => navigateGuide('contracts')} expeditionsUnlocked={!expeditionsLocked}
-          onBuild={beginPlacement}
+          onBuild={type => beginPlacement(type)}
           onRefresh={() => { void refresh(); }}
         /></div>}
         </div>}
@@ -1580,7 +1611,7 @@ export default function Home() {
             freeCells={Math.max(0, totalCells - usedCells)} onOpenMap={() => navigateGuide('map')}
             onRefresh={() => { void refresh(); }} onProduction={() => navigateGuide('production')}
             category={catalogCategory} onCategoryChange={setCatalogCategory} suggestedLocation={suggestedLocation}
-            onBuild={beginPlacement} onPlanResearch={chooseResearchTarget}
+            onBuild={type => beginPlacement(type)} onPlanResearch={chooseResearchTarget}
             onUpgradeHq={() => navigateGuide('upgrade_hq')} />
         </section>
         </div>}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.37-beta.1 — First shift
+- Connect the first claimed address letter with a plan for HQ4, its paid upgrade timer and the new city journal. Restore both shift notes from built sites in either order and unlock the ending with all six letters.
+- Compare the spendable ore and credits after one, four or eight hours with no new construction, another mine or a habitat. Include completion times, reserved storage, ongoing research, fractional income and active bonuses.
+- Keep placement separate from payment and return to the same forecast on cancellation. Link the overnight report to the journal and show the actual level-four unlocks.
+- Exercise both routes through overnight settlement and existing colonies through the ending. Verify concurrent returns on isolated PostgreSQL sessions. No new rewards, price changes or save migrations.
+
 ## 1.14.36-beta.1 — Trade and contracts
 - Compare a single contract with the selected city goal. Show the current credit gap, preparation cost, delivery deadline, material delay and time to pay. Reuse the same paid queue and income through both steps.
 - Preview a batch in the workshop, return to the same contract list and keep the goal when orders rotate. Pause new deliveries during a hub upgrade and preserve confirmed receipts on retry.

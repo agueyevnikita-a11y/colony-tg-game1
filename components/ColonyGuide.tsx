@@ -42,6 +42,7 @@ type Props = {
   development?: FlightProgress & {
     resources: Record<string, unknown>; oreRate?: number; scienceRate?: number; caps?: Record<string, unknown>; escrow?: Record<string, unknown>;
     jobs?: readonly { id: string; building_id: string; parts_reward: number | string; completes_at: string }[];
+    firstShift?: 'planning' | 'upgrading' | 'open';
     supplyGoal?: SupplyProjectState | null; supplyUnlocked?: boolean; allSupplied?: boolean;
     marketEnabled?: boolean;
     questCredits?: readonly { period: 'daily' | 'weekly'; credits: number }[];
@@ -417,8 +418,8 @@ export function ColonyGuide({ tutorial, buildings, busy, onAction, onClaim, onRe
             <h2 id={`${id}-title`}>Все проекты завершены</h2>
           </div>
           <button type="button" className="action secondary colonyNextStepAction" disabled={locked}
-            onClick={() => onAction(allResearched ? 'production' : 'research')}>
-            {allResearched ? 'К производству' : 'К исследованиям'}<GameIcon name="arrow" size={16} />
+            onClick={() => onAction(development.firstShift ? 'firstShift' : allResearched ? 'production' : 'research')}>
+            {development.firstShift ? 'К первой смене' : allResearched ? 'К производству' : 'К исследованиям'}<GameIcon name="arrow" size={16} />
           </button>
         </div>
         {journal}

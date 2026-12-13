@@ -366,6 +366,71 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       assert.equal(supplyTiming(settled, null, cost).goal.seconds, 0);
     });
 
+    for (const [type, oreGain, creditGain] of [['habitat', 960, 479], ['mine', 1919, 0]]) {
+      await t.test('first shift after HQ4 pays for a ' + type + ' and settles the forecast once on concurrent returns', async () => {
+        const { loadComponent } = await import('./render-component.mjs');
+        const { shiftForecast } = loadComponent('lib/game/shift-forecast.ts');
+        const pilot = await player();
+        const action = async (path, body) => {
+          const reply = await request('/api/game/' + path, { method: 'POST', auth: initData(pilot.telegramId), body });
+          assert.equal(reply.status, 200, JSON.stringify(reply.data));
+          return reply.data;
+        };
+        const stock = game => ({ ore: Number(game.state.ore), credits: Number(game.state.credits) });
+        await sql`UPDATE game_states SET ore=3000,credits=3000,parts=500,energy=900 WHERE user_id=${pilot.userId}`;
+        await sql`INSERT INTO buildings(user_id,type,level,x,y,status,created_at)
+          VALUES(${pilot.userId},'mine',1,0,2,'active',now()-interval '2 days'),
+                (${pilot.userId},'warehouse',1,2,4,'active',now()-interval '2 days')`;
+        const initial = await colony(pilot);
+        const hq = initial.buildings.find(b => b.type === 'hq');
+        const upgrading = await action('building/upgrade', { buildingId: hq.id });
+        assert.equal(upgrading.result.seconds, 1800);
+        assert.equal(upgrading.state.hq_level, 3);
+        assert.equal(upgrading.research.catalog.find(r => r.key === 'signal_analysis').unlockedByHq, false);
+        assert.deepEqual(stock(upgrading), { ore: 500, credits: 500 });
+        assert.equal(Number(upgrading.state.parts), 0);
+        await sql`UPDATE buildings SET completes_at=now()-interval '1 second' WHERE id=${hq.id}`;
+        const ready = await colony(pilot);
+        assert.equal(ready.state.hq_level, 4);
+        assert.equal(ready.gridSize, 7);
+        assert.equal(ready.catalog.find(b => b.type === 'alliance_hub').unlockHq, 4);
+        assert.equal(ready.decorCatalog.find(d => d.type === 'statue').unlockHq, 4);
+        const analysis = ready.research.catalog.find(r => r.key === 'signal_analysis');
+        assert.ok(analysis.unlockedByHq && !analysis.unlockedByLab);
+        const forecast = shiftForecast(ready);
+        assert.deepEqual(forecast.baseline, { ore: 1460, credits: 500 });
+        const option = forecast.options.find(item => item.type === type);
+        assert.deepEqual(option.cost, { ore: type === 'mine' ? 120 : 160, credits: 100 });
+        const paid = await action('build', { type, x: 6, y: 6 });
+        const { buildingId, seconds } = paid.result;
+        assert.equal(seconds, option.seconds);
+        assert.deepEqual(stock(paid), { ore: 500 - option.cost.ore, credits: 500 - option.cost.credits });
+        assert.equal(paid.buildings.find(b => b.id === buildingId).status, 'building');
+
+        // Move the actual paid timer to the start of the night. The 8h cap absorbs request latency.
+        await sql`UPDATE game_states SET last_tick_at=now()-interval '8 hours 1 minute' WHERE user_id=${pilot.userId}`;
+        await sql`UPDATE buildings b SET created_at=s.last_tick_at, completes_at=s.last_tick_at+(b.completes_at-b.created_at)
+          FROM game_states s WHERE b.id=${buildingId} AND s.user_id=b.user_id`;
+        const sessions = await Promise.all([colony(pilot), colony(pilot)]);
+        const returns = sessions.filter(game => game.returnReport);
+        assert.equal(returns.length, 1);
+        const [settled] = returns;
+        assert.equal(settled.returnReport.incomeSeconds, 8 * 3600);
+        assert.deepEqual(settled.returnReport.completedBuildings, [type]);
+        assert.deepEqual(settled.returnReport.gains, { ore: oreGain, credits: creditGain, parts: 0, energy: 0, science: 0 });
+        assert.deepEqual(stock(settled), option.after);
+        const refresh = sessions.find(game => !game.returnReport);
+        assert.equal(refresh.buildings.find(b => b.id === buildingId).status, 'active');
+        // Only the time between requests can pay again, including any fractional income.
+        const hours = (Date.parse(refresh.state.last_tick_at) - Date.parse(settled.state.last_tick_at)) / 3_600_000;
+        const carry = settled.state.passive_carry;
+        assert.deepEqual(stock(refresh), {
+          ore: option.after.ore + Math.floor(carry.ore + hours * (type === 'mine' ? 240 : 120) + 1e-9),
+          credits: option.after.credits + Math.floor(carry.credits + hours * (type === 'mine' ? 0 : 60) + 1e-9),
+        });
+      });
+    }
+
     await t.test('all nine finite supply stages grant their exact rewards and permanent titles only once', async () => {
       const pilot = await player(), initial = await session(pilot), before = await balances(pilot);
       const spend = { ore: 0, energy: 0, parts: 0 }, rewards = { credits: 0, science: 0, crystals: 0 }, titles = new Set();

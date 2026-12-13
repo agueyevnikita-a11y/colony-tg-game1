@@ -327,13 +327,81 @@ async function firstAddress() {
   }
   assert.equal(find('button[data-address-action="supply_picker"]').length, 0);
   assert.match(text(find('.colonyNextStep')[0]), /Все проекты завершены/);
-  assert.equal(text(find('.colonyNextStepAction')[0]), 'К исследованиям');
+  assert.equal(text(find('.colonyNextStepAction')[0]), 'К первой смене');
+  await tap('К первой смене', 'button[data-address-action="firstShift"]');
+  assert.match(text(find('.firstShift[open]')[0]), /Как подготовить базу IV.*Не хватает.*Детали: 470/);
   await tap('К исследованиям', 'button[data-address-action="research"]');
   assert.equal(find('.researchPanel').length, 1);
   await tap('Город', 'button.tab');
   await tap('Карта', 'button.sectionTab');
   assert.equal(host.querySelectorAll('[data-address-entry]').length, 6);
   assert.ok(host.querySelector('[data-address-finale]'));
+}
+
+async function firstShift() {
+  await tap('Карта', 'button.sectionTab');
+  const journal = () => find('.firstShift[open]')[0];
+  const open = async () => {
+    if (!journal()) await tap(/Первая смена/, 'summary', '.firstShift');
+  };
+  await open();
+  assert.match(text(journal()), /Как подготовить базу IV.*Детали: 470/);
+  await tap('План базы IV', 'button', '.firstShift');
+  for (const cycles of [6, 6, 2]) {
+    const direct = find('[data-supply-schedule="direct"]')[0];
+    assert.match(text(direct), /База.*ур. 4/);
+    if (!direct.open) await tap(/Без новых поставок/, 'summary', '[data-supply-schedule="direct"]');
+    await tap(/Проверить в цехе/, 'button[data-timing-order]', '[data-supply-schedule="direct"]');
+    assert.equal(text(find('output[aria-label="Число циклов"]')[0]), String(cycles));
+    await tap(/^Запустить( плавку)? · /);
+    await tap('+8 ч');
+    await tap('К плану', 'button', '.productionSupplyHeading');
+  }
+  const funded = stock();
+  assert.equal(funded.Детали, 520);
+  await tap('К улучшению', 'button', '.projectTarget');
+  await tap('Улучшить до ур. 4');
+  await tap('Закрыть действия на карте');
+  assert.deepEqual(stock(), { ...funded, Руда: funded.Руда - 2500, Детали: 20, Кредиты: funded.Кредиты - 2500 });
+  await open();
+  assert.match(text(journal()), /Улучшение базы оплачено/);
+  assert.equal(find('[data-shift-build]').length, 0);
+  await tap('+1 ч');
+  await tap('К первой смене', 'button[data-report-shift]');
+  const before = stock();
+  assert.equal(find('[data-shift-build]').length, 2);
+  assert.match(text(find('[data-shift-delta="habitat"]')[0]), /Кредиты: \+379/);
+  await tap('1 ч', 'button[data-shift-hours]');
+  assert.match(text(find('[data-shift-delta="habitat"]')[0]), /Кредиты: -41/);
+  await tap('4 ч', 'button[data-shift-hours]');
+  assert.match(text(find('[data-shift-delta="habitat"]')[0]), /Кредиты: \+139/);
+  await tap('Выбрать место для шахты');
+  await tap('Отмена', 'button.miniButton');
+  assert.ok(journal());
+  assert.equal(find('button[data-shift-hours="4"]')[0].getAttribute('aria-pressed'), 'true');
+  await tap('8 ч', 'button[data-shift-hours]');
+  assert.deepEqual(stock(), before);
+  await tap('Выбрать место для модуля');
+  await tap(/^Пустая клетка 7, 7/);
+  await tap('Построить здесь');
+  assert.ok(journal());
+  assert.equal(find('[data-shift-note]').length, 0);
+  assert.deepEqual(stock(), { ...before, Руда: before.Руда - 160, Кредиты: before.Кредиты - 100 });
+  await tap('+8 ч');
+  assert.match(text(find('.shiftReport')[0]), /479.*Жилой модуль/);
+  assert.equal(stock().Кредиты, before.Кредиты + 379);
+  await tap('К первой смене', 'button[data-report-shift]');
+  assert.equal(find('[data-shift-note]').length, 1);
+  await tap('Выбрать место для шахты');
+  await tap(/^Пустая клетка 6, 7/);
+  await tap('Построить здесь');
+  await tap('+8 ч');
+  assert.equal(find('[data-shift-note]').length, 2);
+  assert.match(text(find('[data-shift-finale]')[0]), /Саша.*карандаш.*чай/);
+  await tap('Что открылось на базе IV', 'summary', '.firstShift');
+  assert.match(text(journal()), /монумент первопроходцев.*Спектральный анализ/);
+  await tap('Спектральный анализ', 'button', '.firstShift');
+  assert.equal(find('.researchPanel').length, 1);
 }
 
 async function run() {
@@ -585,6 +653,7 @@ async function run() {
   assert.ok(find('[data-contract-goal="' + selected + '"]').length);
   await tap('К плану', 'button', '.contractGoal');
   assert.match(text(find('.supplyPicker[open]')[0]), /Без новых поставок.*Исследовательский центр.*ур. 2/);
+  await firstShift();
   await tap('Магазин');
   assert.ok(find('.playNotice').length);
   await tap('Связи');
@@ -612,8 +681,9 @@ async function run() {
   assert.equal(host.querySelector('.shiftReport'), null);
   assert.equal(host.querySelector('.minuteJournal'), null);
   assert.equal(host.querySelector('.addressJournal'), null);
+  assert.equal(host.querySelector('.firstShift'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, trade comparison, contract preparation, sale and rollover, HQ4, overnight comparison, both first shift notes and finale, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

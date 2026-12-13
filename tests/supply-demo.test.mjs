@@ -7,6 +7,8 @@ const { createTutorialDemo } = loadComponent('scripts/demo/tutorial-demo.js');
 const { BUILDINGS } = loadComponent('lib/game/config.ts');
 const { SUPPLY_PROJECTS, SUPPLY_PROJECT_RESOURCES } = loadComponent('lib/game/supply-projects.ts');
 const { supplyTiming } = loadComponent('lib/game/supply-timing.ts');
+const { shiftForecast } = loadComponent('lib/game/shift-forecast.ts');
+const { firstShift } = loadComponent('lib/game/first-shift.ts');
 const shift = 8 * 3600;
 const empty = { ore: 0, energy: 0, parts: 0 };
 
@@ -402,7 +404,7 @@ test('after the station, each sale forecast matches a paid HQ4 through contract 
     { key: 'cargo_route', cycles: 2, creditGap: 129, materials: 1405, ore: 1625, parts: 1485 },
     { key: 'dawn_district', cycles: 3, creditGap: 329, materials: 1490, ore: 1705, parts: 1565 },
   ];
-  for (const route of routes) for (const resource of ['ore', 'parts']) await t.test(route.key + ' / ' + resource, async () => {
+  async function payForUpgrade(route, resource) {
     const demo = await finishStation();
     const { getState, advance, smelt, call, upgrade } = demo;
     await smelt(route.cycles);
@@ -410,6 +412,7 @@ test('after the station, each sale forecast matches a paid HQ4 through contract 
     await completeStage(demo, route.key);
     const game = getState();
     const { cost } = game.buildings.find(b => b.type === 'hq').nextUpgrade;
+    assert.equal(firstShift(game).phase, 'planning');
     assert.equal(cost.credits - game.state.credits, route.creditGap);
     assert.equal(supplyTiming(game, null, cost).issue.resource, 'credits');
     const materials = supplyTiming(game, null, { ...cost, credits: 0 }).goal;
@@ -468,5 +471,91 @@ test('after the station, each sale forecast matches a paid HQ4 through contract 
     for (const [key, amount] of Object.entries(cost)) {
       assert.equal(cityStock(demo)[key], plan.goal.stock[key] - amount);
     }
-  });
+    assert.equal(firstShift(getState()).phase, 'upgrading');
+    assert.equal(paid.result.seconds, 1800);
+    return demo;
+  }
+
+  for (const route of routes) {
+    await t.test(route.key + ' / ore', async () => { await payForUpgrade(route, 'ore'); });
+    // Compare all three choices from the same paid parts contract. No extra sales or grants.
+    for (const type of [null, 'habitat', 'mine']) await t.test(route.key + ' / parts / ' + (type ?? 'no build'), async () => {
+      const demo = await payForUpgrade(route, 'parts');
+      const { advance, getState, build, refresh } = demo;
+      advance(1800);
+      assert.equal(getState().state.hq_level, 4);
+      assert.equal(getState().gridSize, 7);
+      assert.equal(firstShift(getState()).phase, 'open');
+      assert.ok(shiftForecast(getState()).options.every(option => option.missing.ore > 0 && !option.after));
+      advance(45 * 60);
+      const cargo = route.key === 'cargo_route';
+      const before = cityStock(demo);
+      assert.equal(before.ore, cargo ? 164 : 161);
+      assert.equal(before.credits, cargo ? 1784 : 1584);
+      const preview = shiftForecast(getState());
+      assert.equal(preview.hours, 8);
+      assert.deepEqual(preview.baseline, { ore: before.ore + 1027, credits: before.credits });
+      const option = preview.options.find(item => item.type === type);
+      const routeState = () => firstShift(getState()).routes.find(item => item.type === type);
+      if (type) {
+        assert.equal(routeState().status, 'missing');
+        const { result } = await build(type, 6, 6);
+        assert.equal(result.seconds, type === 'mine' ? 15 : 45);
+        assert.notEqual(result.buildingId, 'Building-mine');
+        assert.equal(routeState().status, 'building');
+        assert.equal(routeState().site.id, result.buildingId);
+        assert.equal(getState().state.credits, before.credits - 100);
+        assert.equal(getState().state.ore, before.ore - (type === 'mine' ? 120 : 160));
+        assert.deepEqual(option.delta, type === 'mine' ? { ore: 907, credits: -100 } : { ore: -160, credits: 379 });
+      }
+      advance(shift);
+      const { ore, credits } = cityStock(demo);
+      assert.deepEqual({ ore, credits }, type ? option.after : preview.baseline);
+      const report = getState().returnReport;
+      assert.equal(report.incomeSeconds, shift);
+      assert.deepEqual(report.completedBuildings, type ? [type] : []);
+      assert.equal(report.gains.credits, type === 'habitat' ? 479 : 0);
+      assert.equal(report.gains.ore, type === 'mine' ? 2054 : 1027);
+      if (type) assert.equal(routeState().status, 'done');
+      assert.equal(refresh().returnReport, null);
+      assert.deepEqual({ ore, credits }, { ore: getState().state.ore, credits: getState().state.credits });
+      if (type) await finishShift(demo, type === 'mine' ? 'habitat' : 'mine');
+    });
+  }
 });
+
+async function finishShift(demo, remainingType) {
+  const { getState, build, advance, smelt, project, upgrade } = demo;
+  await build(remainingType, 5, 6);
+  advance(shift);
+  assert.ok(firstShift(getState()).routes.every(route => route.status === 'done'));
+  assert.equal(firstShift(getState()).finale, false, 'the remaining letters still require their own claims');
+  for (const key of ['cargo_route', 'dawn_district']) {
+    for (let i = project(key).stageIndex; i < 3; i++) {
+      const parts = project(key).remaining.parts - getState().state.parts;
+      for (let cycles = Math.ceil(parts / 35); cycles > 0; cycles -= 6) {
+        await smelt(Math.min(6, cycles));
+        advance(shift);
+      }
+      await completeStage(demo, key);
+    }
+  }
+  assert.equal(firstShift(getState()).letters, 6);
+  assert.equal(firstShift(getState()).finale, true);
+
+  // An upgrade can put both delivery points on hold, but not the city clock or the ending.
+  for (const cycles of [6, 1]) {
+    await smelt(cycles);
+    advance(shift);
+  }
+  const tick = getState().state.last_tick_at;
+  await upgrade('trade_hub');
+  await upgrade('logistics');
+  const game = getState();
+  assert.equal(game.supplyProjects.unlocked, false);
+  assert.equal(game.contractsInfo.enabled, false);
+  assert.equal(game.state.last_tick_at, tick);
+  assert.equal(game.state.passive_carry.credits, 0.25);
+  assert.equal(firstShift(game).finale, true);
+  assert.equal(shiftForecast(game).queueFull, true);
+}

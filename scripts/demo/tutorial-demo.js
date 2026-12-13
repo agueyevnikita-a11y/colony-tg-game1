@@ -133,6 +133,10 @@ export function createTutorialDemo(time = Date.now()) {
       && ![...game.buildings, ...game.decor].some(item => item.x === x && item.y === y);
   }
 
+  function needsForecastClock() {
+    return game.state.hq_level >= 4 || game.supplyProjects.unlocked || game.contractsInfo.enabled;
+  }
+
   function publish() {
     const s = game.state;
     const hq = s.hq_level;
@@ -176,8 +180,8 @@ export function createTutorialDemo(time = Date.now()) {
     }
     researchCatalog(game, completed);
     supplyCatalog(game);
-    // Trade and supply forecasts need the fractional income and clock of this inventory.
-    if (game.supplyProjects.unlocked || game.contractsInfo.enabled) {
+    // Shift forecasts still need this inventory's clock and fractions while both hubs upgrade.
+    if (needsForecastClock()) {
       s.last_tick_at = stamp();
       s.passive_carry = { ...fractional };
     } else {
@@ -294,7 +298,7 @@ export function createTutorialDemo(time = Date.now()) {
         state[key] = amount;
       }
     }
-    const queueTick = seconds > 0 && (game.supplyProjects.unlocked || game.contractsInfo.enabled) && game.activeJobs.length > 0;
+    const queueTick = seconds > 0 && needsForecastClock() && game.activeJobs.length > 0;
     if (!changed && !due() && !queueTick && seconds < RETURN_REPORT_MIN_SECONDS) {
       if (seconds > 0) clearReport();
       return;

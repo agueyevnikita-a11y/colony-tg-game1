@@ -41,11 +41,12 @@ function elapsed(seconds: number) {
 type Props = {
   report: ReturnReport;
   onDismiss: () => void;
+  onShift?: () => void;
   onView?: () => void;
   onProduction?: () => void;
 };
 
-export function ShiftReport({ report, onDismiss, onView, onProduction }: Props) {
+export function ShiftReport({ report, onDismiss, onView, onProduction, onShift }: Props) {
   const gains = Object.entries(report.gains).filter(([, value]) => value > 0);
   const title = 'Отчёт смены за ' + elapsed(report.seconds);
   const close = <button type="button" className="shiftDismiss" aria-label="Закрыть отчёт смены" onClick={onDismiss}><GameIcon name="close" size={18} /></button>;
@@ -65,6 +66,9 @@ export function ShiftReport({ report, onDismiss, onView, onProduction }: Props) 
     {!!gains.length && <div className="shiftGains">{gains.map(([resource, value]) =>
       <GameAmount key={resource} resource={resource} showLabel size={17}>+{value.toLocaleString('ru-RU')}</GameAmount>)}</div>}
     {report.completedBuildings.length > 0 && <p><GameIcon name="building" size={16} />Завершены работы · {buildingNames(report.completedBuildings)}</p>}
+    {onShift && <button className="miniButton" type="button" data-report-shift onClick={onShift}>
+      К первой смене<GameIcon name="arrow" size={15} />
+    </button>}
     {report.completedResearch.map(key => <p key={key}><GameIcon name="research" size={16} />Изучено · {researchByKey(key)?.name ?? 'Новая технология'}</p>)}
     {report.incomeSeconds < report.seconds && <p className="shiftLimit">За этот перерыв учтено {elapsed(report.incomeSeconds)} Достигнут лимит добычи.</p>}
     {report.blockedParts > 0 && <div className="shiftBlocked">
