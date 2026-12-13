@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import { SupplyPicker, type SupplyComparison } from '@/components/SupplyPicker';
+import { SupplySchedule } from '@/components/SupplySchedule';
+import { supplyTiming, type TimingSnapshot } from '@/lib/game/supply-timing';
 import { projectForecast } from '@/lib/game/project-forecast';
 import { ShipmentPlan } from '@/components/ShipmentPlan';
-import type { ShipmentSnapshot } from '@/lib/game/shipment-plan';
 import type { CargoSupplyPlan } from '@/lib/game/cargo-supply';
 import type { LabOrder } from '@/lib/game/lab-budget';
 import { MechanicGuide } from '@/components/MechanicGuide';
@@ -25,10 +26,10 @@ type Props = SupplyComparison & {
   onAction: (body: Record<string, unknown>) => Promise<any>;
   onBuildLogistics: () => void;
   onUpgradeHq?: () => void;
-  game?: ShipmentSnapshot & { offlineDemo?: boolean };
+  game?: TimingSnapshot;
   cargoDraft?: (CargoSupplyPlan & { requestId: number }) | null;
   onReturnToCargo?: () => void;
-  onProduction: (order?: LabOrder) => void;
+  onProduction: (order?: LabOrder, direct?: boolean) => void;
   onJournal?: () => void;
   onAddress?: () => void;
   onOpenCollection?: () => void;
@@ -100,6 +101,18 @@ export function SupplyProjectsPanel(props: Props) {
   const queuedParts = Math.max(0, Math.floor(Number(props.queuedParts ?? 0)));
   const forecast = target && project && props.state?.unlocked && !cargo
     ? projectForecast(project, props.resources, target.cost, queuedParts) : null;
+  const schedules = useMemo(() => {
+    if (!target || !props.game || !props.state?.available || cargo) return null;
+    return {
+      direct: supplyTiming(props.game, null, target.cost),
+      projects: new Map(props.state.projects.filter(p => !p.completed)
+        .map(p => [p.id, supplyTiming(props.game, p, target.cost)])),
+    };
+  }, [props.game, props.state, target, cargo]);
+  const timing = project && schedules?.projects.get(project.id);
+  const direct = target && schedules?.direct
+    ? <SupplySchedule direct plan={schedules.direct} target={target} busy={locked}
+        onProduction={order => props.onProduction(order, true)} /> : null;
   const spare = forecast?.unreserved[resource] ?? 0;
   const missingParts = Math.max(0, requiredParts - stockParts - queuedParts);
   const stageScience = stage && Number.isSafeInteger(stage.reward.science) && stage.reward.science > 0 ? stage.reward.science : 0;
@@ -183,6 +196,7 @@ export function SupplyProjectsPanel(props: Props) {
       {!props.state.unlocked && <div className="supplyNotice" data-supply-lock><GameIcon name="lock" size={20} /><div><strong>{props.state.lockReason === 'hq' ? `Нужен центр колонии ур. ${props.state.requiredHq}` : props.state.logistics ? `Логистический центр ${props.state.logistics.status === 'upgrading' ? 'улучшается' : 'строится'}` : 'Нужен логистический центр'}</strong><p>Прогресс сохранён. Готовые награды можно забрать.</p>{props.state.logistics?.completesAt && <small>Готовность: {new Date(props.state.logistics.completesAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}
         {props.state.lockReason === 'hq' ? props.onUpgradeHq && <button type="button" className="miniButton" disabled={locked} onClick={props.onUpgradeHq}>К центру колонии</button> : !props.state.logistics ? <button type="button" className="miniButton" disabled={locked} onClick={props.onBuildLogistics}>Построить логистический центр</button> : <button type="button" className="miniButton" disabled={locked} onClick={props.onRefresh}>Проверить готовность</button>}</div></div>}
       <SupplyPicker projects={props.state.projects} selected={project?.id} busy={locked}
+        timings={schedules?.projects} direct={direct}
         resources={props.resources} queuedParts={queuedParts} onSelect={props.onSelectProject}
         targets={props.targets} targetId={props.targetId} onSelectTarget={props.onSelectTarget} onOpenTarget={props.onOpenTarget} />
       {project && <>
@@ -194,6 +208,8 @@ export function SupplyProjectsPanel(props: Props) {
             return total > 0 ? <div className="supplyResourceProgress" key={key}><div><GameAmount resource={key}>{n(supplied)} / {n(total)}</GameAmount><span>{supplied >= total ? 'Доставлено' : `Осталось ${n(project.remaining[key])}`}</span></div><div className="supplyProgressBar" role="progressbar" aria-label={`${RESOURCE_LABELS[key]}: доставлено`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(total, supplied)}><i style={{ width: `${Math.min(100, supplied / total * 100)}%` }} /></div></div> : null;
           })}</div>
           <div className="supplyStageReward"><span>Награда этого этапа</span>{rewardAmounts(stage.reward)}</div>
+          {target && timing && <SupplySchedule key={formPrefix} plan={timing} target={target}
+            busy={locked} onProduction={props.onProduction} />}
           {stageScience > 0 && <details className="gameDetails" key={`${project.id}:${project.stageIndex}`}>
             <summary>Как награда поможет исследованиям</summary>
             <div className="supplyResearchBridge" data-supply-research-bridge>
@@ -264,6 +280,7 @@ export function SupplyProjectsPanel(props: Props) {
             <button type="button" className="miniButton" disabled={locked} onClick={props.onAddress}>
               К журналу «Первый адрес»<GameIcon name="arrow" size={14} />
             </button>}
+          {feedback.claimed && direct}
           {feedback.claimed && target && props.onOpenTarget &&
             <button type="button" className="miniButton" disabled={locked} onClick={() => props.onOpenTarget?.(target)}>
               К цели · {target.name}<GameIcon name="arrow" size={14} />

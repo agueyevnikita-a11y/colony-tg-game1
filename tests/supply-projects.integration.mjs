@@ -316,6 +316,56 @@ export async function runSupplyProjectsIntegration({ t, sql, request, initData, 
       });
     });
 
+    await t.test('a paid workshop queue matches the shipment and construction forecast across fresh sessions', async () => {
+      const { loadComponent } = await import('./render-component.mjs');
+      const { supplyTiming } = loadComponent('lib/game/supply-timing.ts');
+      const pilot = await player();
+      await sql`UPDATE game_states SET last_tick_at=now(),ore=1500,energy=900,parts=30,credits=100
+        WHERE user_id=${pilot.userId}`;
+      await sql`INSERT INTO buildings(user_id,type,level,x,y,status) VALUES(${pilot.userId},'foundry',1,1,1,'active')`;
+      const first = await colony(pilot);
+      const cost = first.catalog.find(b => b.type === 'research_lab').baseBuildCost;
+      const stock = async () => {
+        const { crystals, ...available } = await balances(pilot);
+        return available;
+      };
+      const order = async ({ buildingId, cycles, link }) => {
+        const reply = await request('/api/game/foundry/start', { method: 'POST', auth: initData(pilot.telegramId),
+          body: { buildingId, cycles, link, mode: 'standard', requestId: crypto.randomUUID() } });
+        assert.equal(reply.status, 200, JSON.stringify(reply.data));
+      };
+      const collect = async () => {
+        await sql`UPDATE foundry_jobs SET started_at=now()-interval '10 minutes',completes_at=now()-interval '1 minute'
+          WHERE user_id=${pilot.userId} AND claimed_at IS NULL`;
+        return colony(pilot);
+      };
+      const predict = session => supplyTiming(session, goal(session.supplyProjects), cost);
+      const initial = predict(first);
+      assert.ok(initial?.stage && initial.goal);
+      assert.deepEqual([initial.stage.seconds, initial.goal.seconds], [600, 1200]);
+      const before = await stock();
+      await order(initial.firstOrder);
+      const paid = predict(await colony(pilot));
+      assert.equal(paid.queuedParts, 70);
+      assert.equal(paid.stage.cycles, 0);
+      assert.equal(paid.firstOrder, null);
+      assert.deepEqual(await stock(), { ...before, ore: before.ore - 200, energy: before.energy - 80 });
+      assert.deepEqual(paid.goal.stock, initial.goal.stock);
+
+      await collect();
+      const ready = await fillStage(pilot, 'cargo_route');
+      const claim = await post(pilot, body(ready, 'claim'));
+      assert.equal(claim.status, 200, JSON.stringify(claim.data));
+      assert.deepEqual(await stock(), initial.stage.stock);
+      const direct = supplyTiming(await colony(pilot), null, cost);
+      assert.equal(direct.firstOrder.cycles, 2);
+      assert.equal(direct.goal.seconds, 600);
+      await order(direct.firstOrder);
+      const settled = await collect();
+      assert.deepEqual(await stock(), initial.goal.stock);
+      assert.equal(supplyTiming(settled, null, cost).goal.seconds, 0);
+    });
+
     await t.test('all nine finite supply stages grant their exact rewards and permanent titles only once', async () => {
       const pilot = await player(), initial = await session(pilot), before = await balances(pilot);
       const spend = { ore: 0, energy: 0, parts: 0 }, rewards = { credits: 0, science: 0, crystals: 0 }, titles = new Set();

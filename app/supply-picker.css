@@ -42,6 +42,8 @@
 }
 .projectLedger .gameAmount { display:inline-flex; gap:3px; align-items:center; white-space:nowrap; font-weight:650; font-variant-numeric:tabular-nums; }
 .projectQuote { display:grid; min-width:0; gap:6px; line-height:1.42; font-size:12px; }
+.projectQuote .projectETA { color:#a7e7cb; font-weight:700; font-variant-numeric:tabular-nums; }
+.projectTarget .supplySchedule .miniButton { justify-self:stretch; min-height:44px; }
 .projectQuote .projectPayout { color:#a7e7cb; }
 .projectQuote .projectShort { color:#f6c590; }
 .projectQuote .projectGap { padding-top:6px; border-top:1px solid var(--line); color:#bddff3; }

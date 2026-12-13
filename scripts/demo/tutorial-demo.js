@@ -175,6 +175,15 @@ export function createTutorialDemo(time = Date.now()) {
     }
     researchCatalog(game, completed);
     supplyCatalog(game);
+    // Only the supply planner needs the settlement clock. Publish the fractions with
+    // their matching inventory, without changing the income accumulated by the demo.
+    if (game.supplyProjects.unlocked) {
+      s.last_tick_at = stamp();
+      s.passive_carry = { ...fractional };
+    } else {
+      delete s.last_tick_at;
+      delete s.passive_carry;
+    }
     const step = s.tutorial_step;
     const done = step >= TUTORIAL_STEPS.length;
     const conditionMet = tutorialConditionMet(step, s, game.buildings, game.stats);
@@ -285,7 +294,8 @@ export function createTutorialDemo(time = Date.now()) {
         state[key] = amount;
       }
     }
-    if (!changed && !due() && seconds < RETURN_REPORT_MIN_SECONDS) {
+    const queueTick = seconds > 0 && game.supplyProjects.unlocked && game.activeJobs.length > 0;
+    if (!changed && !due() && !queueTick && seconds < RETURN_REPORT_MIN_SECONDS) {
       if (seconds > 0) clearReport();
       return;
     }

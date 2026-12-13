@@ -6,6 +6,7 @@ import { loadComponent } from './render-component.mjs';
 const { createTutorialDemo } = loadComponent('scripts/demo/tutorial-demo.js');
 const { BUILDINGS } = loadComponent('lib/game/config.ts');
 const { SUPPLY_PROJECTS, SUPPLY_PROJECT_RESOURCES } = loadComponent('lib/game/supply-projects.ts');
+const { supplyTiming } = loadComponent('lib/game/supply-timing.ts');
 const shift = 8 * 3600;
 const empty = { ore: 0, energy: 0, parts: 0 };
 
@@ -285,12 +286,34 @@ async function finishStation() {
   assert.equal(project('polar_lab').completed, true);
   assert.equal(project('cargo_route').started, false);
   assert.equal(project('dawn_district').started, false);
-  const { ore, energy, parts, credits, science } = demo.getState().state;
-  assert.deepEqual({ ore, energy, parts, credits, science }, { ore: 1134, energy: 1650, parts: 30, credits: 1671, science: 1511 });
+  assert.deepEqual(cityStock(demo), { ore: 1134, energy: 1650, parts: 30, credits: 1671, science: 1511 });
   return demo;
 }
 
+function cityStock(demo) {
+  const { ore, energy, parts, credits, science } = demo.getState().state;
+  return { ore, energy, parts, credits, science };
+}
+
 test('after the station, compare first rewards and time to pay for lab level two on the same five-minute grid', async t => {
+  await t.test('upgrade before starting either project', async () => {
+    const demo = await finishStation();
+    const game = demo.getState();
+    const { cost } = game.buildings.find(item => item.type === 'research_lab').nextUpgrade;
+    const direct = supplyTiming(game, null, cost);
+    assert.equal(direct.stage, null);
+    assert.equal(direct.goal.seconds, 900);
+    assert.equal(direct.firstOrder.cycles, 3);
+    await demo.smelt(direct.firstOrder.cycles);
+    demo.advance(600);
+    assert.ok(cityStock(demo).parts < cost.parts);
+    demo.advance(300);
+    assert.deepEqual(direct.goal.stock, cityStock(demo));
+    await demo.upgrade('research_lab');
+    assert.equal(cityStock(demo).credits, 1671 - cost.credits);
+    assert.ok(demo.projects().projects.every(project => project.completed || !project.started));
+  });
+
   const routes = [
     { key: 'cargo_route', cycles: 2, ore: 686, energy: 1486, credits: 2371, science: 1514, labWaitMinutes: 100 },
     { key: 'dawn_district', cycles: 3, ore: 511, energy: 1455, credits: 2171, science: 1536, labWaitMinutes: 180 },
@@ -298,25 +321,56 @@ test('after the station, compare first rewards and time to pay for lab level two
   for (const route of routes) await t.test(route.key, async () => {
     const demo = await finishStation();
     const { advance, smelt, getState, upgrade } = demo;
-    await smelt(route.cycles);
+    const { cost } = getState().buildings.find(item => item.type === 'research_lab').nextUpgrade;
+    const forecast = () => supplyTiming(getState(), demo.project(route.key), cost);
+    const before = structuredClone(getState());
+    const plan = forecast();
+    assert.deepEqual(getState(), before, 'previewing the route must leave the demo untouched');
+    assert.equal(plan.stage.seconds, route.cycles * 300);
+    assert.equal(plan.stage.cycles, route.cycles);
+    assert.equal(plan.goal.seconds, plan.stage.seconds + route.labWaitMinutes * 60);
+    assert.equal(plan.goal.cycles, 3);
+    assert.deepEqual(plan.firstOrder, {
+      buildingId: 'Building-foundry', link: 'ore', cycles: route.cycles, seconds: route.cycles * 300,
+      ore: 85 * route.cycles, energy: 40 * route.cycles, parts: 35 * route.cycles,
+    });
+    await smelt(plan.firstOrder.cycles);
+    // Sending what is already on hand changes the outstanding shipment, not the paid queue.
+    await demo.send(delivery(demo.project(route.key), 'parts', cityStock(demo).parts));
     advance(300 * (route.cycles - 1));
     assert.ok(getState().state.parts < demo.project(route.key).remaining.parts);
+    const pending = forecast();
+    assert.equal(pending.firstOrder, null);
+    assert.equal(pending.stage.cycles, 0);
+    assert.equal(pending.stage.seconds, 300);
+    assert.equal(pending.goal.seconds, 300 + route.labWaitMinutes * 60);
+    assert.deepEqual(pending.stage.stock, plan.stage.stock);
+    assert.deepEqual(pending.goal.stock, plan.goal.stock);
     advance(300);
     await completeStage(demo, route.key);
-    const { ore, energy, parts, credits, science } = getState().state;
-    assert.deepEqual({ ore, energy, parts, credits, science }, {
+    assert.deepEqual(cityStock(demo), {
       ore: route.ore, energy: route.energy, parts: 30, credits: route.credits, science: route.science,
     });
+    assert.deepEqual(plan.stage.stock, cityStock(demo));
 
     // The same three additional cycles cover the missing 100 parts, but consume 255 more ore.
-    const { cost } = getState().buildings.find(item => item.type === 'research_lab').nextUpgrade;
-    await smelt(3);
+    const direct = supplyTiming(getState(), null, cost);
+    assert.equal(direct.goal.seconds, route.labWaitMinutes * 60);
+    assert.equal(direct.firstOrder.cycles, 3);
+    assert.equal(direct.firstOrder.ore, 255);
+    await smelt(direct.firstOrder.cycles);
+    const paid = supplyTiming(getState(), null, cost);
+    assert.equal(paid.firstOrder, null);
+    assert.equal(paid.goal.cycles, 0);
+    assert.equal(paid.goal.seconds, direct.goal.seconds);
     advance((route.labWaitMinutes - 5) * 60);
     assert.ok(getState().state.ore < cost.ore);
     assert.ok(getState().state.parts >= cost.parts);
     advance(300);
+    for (const estimate of [plan, direct, paid]) assert.deepEqual(estimate.goal.stock, cityStock(demo));
+    assert.equal(supplyTiming(getState(), null, cost).goal.seconds, 0);
     await upgrade('research_lab');
-    assert.equal(getState().state.credits, credits - cost.credits);
+    assert.equal(getState().state.credits, route.credits - cost.credits);
     assert.equal(getState().state.parts, 5);
   });
 });

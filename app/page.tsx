@@ -189,6 +189,7 @@ export default function Home() {
   const [supplyView, setSupplyView] = useState<'projects' | 'contracts'>('contracts');
   const [supplyFocus, setSupplyFocus] = useState<{ owner: string; key: string | null }>({ owner: '', key: null });
   const linkRequestId = useRef(0);
+  const [workshopTarget, setWorkshopTarget] = useState<{ owner: string; id: string } | null>(null);
   const [requestedProductionLink, setRequestedProductionLink] = useState<{ buildingId: string; link: FoundryLink; request: number; cycles?: number } | null>(null);
   const [requestedProductionQueue, setRequestedProductionQueue] = useState<{ owner: string; buildingId: string; requestId: number } | null>(null);
   const productionQueueVersion = useRef(0);
@@ -459,6 +460,7 @@ export default function Home() {
   }, [tab, constructionFeedback]);
 
   useEffect(() => {
+    if (tab !== 'city' || subsections.city !== 'production') setWorkshopTarget(null);
     if (tab === 'city' && productionNavigationPending.current) {
       productionNavigationPending.current = false;
       productionPanelRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -480,6 +482,7 @@ export default function Home() {
   }, [tab, subsections, guideNavigationVersion, inspectorOpen]);
 
   function navigateGuide(action: string, order?: LabOrder) {
+    setWorkshopTarget(null);
     clearProductionQueueFocus();
     setArtifactExpedition(null);
     setArtifactCollection(null);
@@ -1106,6 +1109,8 @@ export default function Home() {
     ? signalPlan({ buildings: game.buildings ?? [], research: game.research, development: flightProgress, pinnedKey: plannedResearchKey, now: Date.now() })
     : undefined;
   const storyGoal = story?.workshopGoal;
+  const directGoal = workshopTarget?.owner === planOwner && workshopTarget.id === comparison.targetId
+    ? comparison.targets.find(item => item.id === workshopTarget.id) : undefined;
   const workshop = {
     buildings: game.buildings ?? [], resources: s, jobs: game.activeJobs, partsMultiplier: game.production?.partsMultiplier,
     partsCapacity: Number(game.caps?.parts) - Number(game.escrow?.parts ?? 0),
@@ -1399,8 +1404,11 @@ export default function Home() {
           } : undefined}
           onSupplyProjects={() => navigateGuide('supplies')}
           onSales={Number(game.escrow?.parts) > 0 ? () => navigateGuide('sales') : undefined}
-          goalFocus={activeGuideFocus}
-          storyGoal={storyGoal} onStoryGoal={() => openSubsection('map')}
+          goalFocus={directGoal ? 'research' : activeGuideFocus}
+          storyGoal={directGoal ? { name: directGoal.name, cost: directGoal.cost,
+            kind: directGoal.kind === 'research' ? 'research' : 'building' } : storyGoal}
+          onStoryGoal={() => directGoal ? navigateGuide('supply_picker') : openSubsection('map')}
+          returnToPlan={!!directGoal}
           onLabGoal={needsLab
             ? () => openSubsection('map') : undefined}
           selectedRecipe={requestedProductionRecipe}
@@ -1435,7 +1443,7 @@ export default function Home() {
           state={game.supplyProjects} resources={s} queuedParts={(game.activeJobs ?? []).reduce((total: number, job: any) => total + Number(job.parts_reward), 0)} ownerKey={planOwner} selectedProjectKey={cargo.cargoDraft?.projectKey ?? selectedSupply?.id ?? ''}
           onSelectProject={key => { cargo.cancel(); chooseSupplyProject(key); }} busy={busy}
           game={game} cargoDraft={cargo.cargoDraft} onReturnToCargo={() => { cargo.resume(); navigateGuide('expeditions'); }}
-          {...comparison} targets={canCompare ? comparison.targets : undefined} onOpenTarget={openSupplyTarget}
+          {...comparison} targets={game.supplyProjects?.unlocked ? comparison.targets : undefined} onOpenTarget={openSupplyTarget}
           onAddress={hasAddress ? () => navigateGuide('address') : undefined}
           onJournal={stationStory ? () => navigateGuide('station') : undefined}
           onAction={async body => {
@@ -1444,7 +1452,11 @@ export default function Home() {
           }}
           onBuildLogistics={() => beginPlacement('logistics')}
           onUpgradeHq={() => navigateGuide('upgrade_hq')}
-          onProduction={order => { chooseGuideFocus('supplies'); navigateGuide('planned_production', order); }} onRefresh={() => { void refresh(); }}
+          onProduction={(order, direct) => {
+            if (!direct) chooseGuideFocus('supplies');
+            navigateGuide('planned_production', order);
+            if (direct && comparison.targetId) setWorkshopTarget({ owner: planOwner, id: comparison.targetId });
+          }} onRefresh={() => { void refresh(); }}
           researchGoal={researchScienceGoal} onResearch={key => navigateGuide(key ? `research:${key}` : 'research')}
           onOpenCollection={game.offlineDemo ? undefined : () => { openSection('shop'); showSection('shop', 'collection'); }}
         /></div>

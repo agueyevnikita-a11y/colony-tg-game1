@@ -216,6 +216,21 @@ async function firstAddress() {
     await wait();
     assert.deepEqual(stock(), before);
   };
+  assert.match(quote('cargo_route', 'goal-time'), /Нужно ещё 129 кредитов/);
+  assert.match(quote('dawn_district', 'goal-time'), /Нужно ещё 329 кредитов/);
+  await changeGoal('upgrade:Building-research_lab:2');
+  assert.match(quote('cargo_route', 'goal-time'), /1 ч 50 мин/);
+  assert.match(quote('dawn_district', 'goal-time'), /3 ч 15 мин/);
+  await tap(/Без новых поставок.*15 мин/, 'summary', '[data-supply-schedule="direct"]');
+  assert.match(text(find('[data-timing-step="goal"]')[0]), /Руда: 911.*Энергия: 1 555.*Детали: 135/);
+  await tap(/Проверить в цехе.*3 цикла/, 'button[data-timing-order]', '[data-supply-schedule="direct"]');
+  assert.deepEqual(stock(), before);
+  assert.equal(text(find('output[aria-label="Число циклов"]')[0]), '3');
+  assert.match(text(find('.productionSupplyHeading')[0]), /Исследовательский центр.*ур. 2.*Без новых поставок/);
+  await tap('К плану', 'button', '.productionSupplyHeading');
+  assert.match(text(find('.supplyPicker[open]')[0]), /Без новых поставок.*Исследовательский центр.*ур. 2/);
+  assert.match(quote('cargo_route', 'goal-time'), /1 ч 50 мин/);
+  assert.deepEqual(stock(), before);
   await changeGoal('build:warehouse');
   for (const key of ['cargo_route', 'dawn_district']) assert.match(quote(key, 'goal-gap'), /Ресурсов хватит/);
   await changeGoal('upgrade:Building-hq:4');
@@ -253,8 +268,16 @@ async function firstAddress() {
     if (stage > 1) await tap('+8 ч');
     for (const cycles of batches) {
       const startingParts = stock().Детали;
-      await tap('Рассчитать недостающие детали', 'button', '.supplyPartsPlan');
-      await tap(/^Подставить /, 'button.productionSupplyApply');
+      if (title === dawn && stage === 1) {
+        const unchanged = stock();
+        await tap(/С учётом поставки/, 'summary', '[data-supply-schedule="project"]');
+        await tap(/Проверить в цехе.*3 цикла/, 'button[data-timing-order]', '[data-supply-schedule="project"]');
+        assert.match(text(find('.productionSupplyHeading')[0]), /Рассвет/);
+        assert.deepEqual(stock(), unchanged);
+      } else {
+        await tap('Рассчитать недостающие детали', 'button', '.supplyPartsPlan');
+        await tap(/^Подставить /, 'button.productionSupplyApply');
+      }
       assert.equal(text(find('output[aria-label="Число циклов"]')[0]), String(cycles));
       await tap(/^Запустить( плавку)? · /);
       if (stage > 1) await tap('+8 ч');
@@ -274,6 +297,7 @@ async function firstAddress() {
     await tap('Забрать награду этапа', 'button', '.supplyClaim');
     const rewarded = { ...paid, Кредиты: paid.Кредиты + credits, Наука: paid.Наука + science, Кристаллы: paid.Кристаллы + crystals };
     assert.deepEqual(stock(), rewarded);
+    assert.match(text(find('.supplyFeedback')[0]), /Без новых поставок/);
     assert.equal(find('.supplyClaim').length, 0);
     if (stage === 3) assert.match(text(find('.supplyCompleted')[0]), /Проект завершён.*Титул получен/);
 
@@ -552,7 +576,7 @@ async function run() {
   assert.equal(host.querySelector('.minuteJournal'), null);
   assert.equal(host.querySelector('.addressJournal'), null);
   assert.deepEqual(attempts, []);
-  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, district and cargo rewards, all six address letters, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
+  console.log('Offline play test passed: name, foundry, smelt, trade hub, contract, HQ2, production, lab, first research, signal journal, overnight report, contracts, mining, HQ3, protocols, survey, event, receipt, logistics, partial shipment, polar rewards, station journal, project comparison, direct and staged production forecasts, district and cargo rewards, all six address letters, reset.', actions, 'actions. Zero network, storage or Telegram accesses.');
 }
 
 run().catch(error => {

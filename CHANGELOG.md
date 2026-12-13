@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.35-beta.1 — Production planning
+- Forecast the time to afford a building, upgrade or technology with or without the next supply reward. Use current income, fractional carry, queued work, actual workshop links, free storage and market reservations.
+- Show the cost of new batches and the projected stock at both milestones. Explain missing income or storage instead of promising a completion time.
+- Open an editable first order in the foundry and return to the chosen plan. A preview never pays for a job or commits a shipment.
+- Verify all three routes to the research center upgrade in standalone play and test a paid queue across PostgreSQL sessions. Keep prices, production rates, rewards and access unchanged.
+
 ## 1.14.34-beta.1 — First address
 - Compare each unpaid supply stage with the cost of a technology, building or upgrade. Count partial deliveries once and show queued parts separately.
 - Warn before spending materials needed for the selected goal. Offer to fill the form with unreserved stock and keep shipment confirmation separate.

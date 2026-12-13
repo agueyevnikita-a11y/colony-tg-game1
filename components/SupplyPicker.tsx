@@ -1,6 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { timingLabel } from '@/components/SupplySchedule';
+import type { SupplyTiming } from '@/lib/game/supply-timing';
+import { goalBudget } from '@/lib/game/goal-budget';
 import { GameAmount, GameIcon } from '@/components/GameIcon';
 import type { SupplyProjectState } from '@/lib/game/supply-projects';
 import type { SupplyTarget } from '@/lib/game/supply-targets';
@@ -16,6 +19,8 @@ export type SupplyComparison = {
 
 type Props = SupplyComparison & {
   projects: SupplyProjectState[];
+  timings?: ReadonlyMap<string, SupplyTiming | null>;
+  direct?: ReactNode;
   selected?: string;
   resources: Record<string, unknown>;
   queuedParts: number;
@@ -35,7 +40,11 @@ function Ledger({ amounts }: { amounts: Partial<Record<typeof keys[number], numb
   })}</span>;
 }
 
-function StageQuote({ project, quote }: { project: SupplyProjectState; quote: ProjectForecast }) {
+function StageQuote({ project, quote, timing, target }: {
+  project: SupplyProjectState; quote: ProjectForecast; timing?: SupplyTiming | null; target: SupplyTarget;
+}) {
+  const after = timing?.stage
+    ? goalBudget({ cost: target.cost, resources: timing.stage.stock }).missing : quote.after;
   return <span className="projectQuote" data-project-quote={project.id}>
     <span data-stage-left>{project.ready ? 'Можно забрать награду' : <>Доставить<Ledger amounts={project.remaining} /></>}</span>
     {any(quote.missingForStage) && <span className="projectShort">
@@ -43,22 +52,25 @@ function StageQuote({ project, quote }: { project: SupplyProjectState; quote: Pr
       {quote.incomingParts > 0 && <small>Из них в очереди <GameAmount resource="parts">{value(quote.incomingParts)}</GameAmount></small>}
     </span>}
     <span className="projectPayout" data-stage-reward>Награда<Ledger amounts={quote.reward} /></span>
-    <span className="projectGap" data-goal-gap>{any(quote.after)
-      ? <>После награды не хватит<Ledger amounts={quote.after} /></> : 'Ресурсов хватит на цель'}</span>
+    {(!timing || timing.stage) && <span className="projectGap" data-goal-gap>{any(after)
+      ? <>После награды не хватит<Ledger amounts={after} /></> : 'Ресурсов хватит на цель'}</span>}
+    {timing && <span className={timing.issue ? 'projectShort' : 'projectETA'} data-goal-time>
+      <GameIcon name="clock" size={14} />{timingLabel(timing)}
+    </span>}
   </span>;
 }
 
 export function SupplyPicker({ projects, selected, resources, queuedParts, targets = [], targetId,
-  onSelectTarget, onOpenTarget, onSelect, busy }: Props) {
+  onSelectTarget, onOpenTarget, onSelect, busy, timings, direct }: Props) {
   const picker = useRef<HTMLDetailsElement>(null);
   const target = targets.find(item => item.id === targetId);
   const complete = projects.filter(item => item.completed).length;
   const rows = projects.map(item => ({ item, quote: target ? projectForecast(item, resources, target.cost, queuedParts) : null }))
     .sort((a, b) => Number(a.item.completed) - Number(b.item.completed));
-  const example = rows.find(row => row.quote)?.quote;
+  const currentGap = target && goalBudget({ cost: target.cost, resources }).missing;
   return <details className="supplyPicker" ref={picker}>
     <summary><GameIcon name="target" size={18} /><span>Выбрать цель<span>{complete}/{projects.length} проектов завершено</span></span></summary>
-    {target && example && <div className="projectTarget">
+    {target && currentGap && <div className="projectTarget">
       <label>На что копим
         <select data-goal-select value={target.id} disabled={busy || !onSelectTarget}
           onChange={event => onSelectTarget?.(event.target.value)}>
@@ -70,14 +82,17 @@ export function SupplyPicker({ projects, selected, resources, queuedParts, targe
           })}
         </select>
       </label>
-      <div className="projectCurrent">{any(example.before)
-        ? <>Сейчас не хватает<Ledger amounts={example.before} /></> : 'Сейчас ресурсов на цель хватает'}</div>
+      <div className="projectCurrent">{any(currentGap)
+        ? <>Сейчас не хватает<Ledger amounts={currentGap} /></> : 'Сейчас ресурсов на цель хватает'}</div>
       {target.requirement && <small className="projectRequirement">{target.requirement}.</small>}
-      <small>Учтены оставшиеся поставки и награда текущего этапа. Без добычи и затрат на новую плавку.</small>
+      {complete !== projects.length && <small>{direct
+        ? 'Сравни сроки до оплаты. В каждом проекте учтены добыча, очередь, обычная плавка и награда за один этап.'
+        : 'Учтены оставшиеся поставки и награда текущего этапа. Без добычи и затрат на новую плавку.'}</small>}
       {onOpenTarget && <button type="button" className="miniButton" disabled={busy} onClick={() => onOpenTarget(target)}>
         {target.kind === 'research' ? 'К технологии' : target.kind === 'upgrade' ? 'К улучшению' : 'К выбору места'}
         <GameIcon name="arrow" size={14} />
       </button>}
+      {direct}
     </div>}
     <div className="supplyProjectChoices">{rows.map(({ item, quote }) => {
       const chosen = item.id === selected;
@@ -95,7 +110,7 @@ export function SupplyPicker({ projects, selected, resources, queuedParts, targe
           <strong>{item.name}</strong>
           <small>{item.completed ? 'Все этапы завершены'
             : `${item.stageIndex + 1}/${item.stages.length} · ${item.stages[item.stageIndex]?.name ?? 'Текущий этап'}`}</small>
-          {quote ? <StageQuote project={item} quote={quote} />
+          {quote && target ? <StageQuote project={item} quote={quote} target={target} timing={timings?.get(item.id)} />
             : !item.completed && <small>{item.description}</small>}
           {!item.completed && <small className="projectPickLabel">{chosen ? 'Выбран' : item.started ? 'Продолжить' : 'Выбрать'}</small>}
         </span>

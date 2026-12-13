@@ -44,6 +44,7 @@ type Props = {
   onLabGoal?: () => void;
   storyGoal?: SignalGoal;
   onStoryGoal?: () => void;
+  returnToPlan?: boolean;
   goalFocus?: 'research' | 'supplies';
   onSales?: () => void;
 };
@@ -325,10 +326,10 @@ export function ProductionPanel(props: Props) {
     {supplyPlan && <div className="productionSupplyGoal" data-production-supply-goal={supplyGoal ? true : undefined} data-production-lab-goal={labCost ? true : undefined}>
       {goalCost && <div className="productionSupplyHeading" data-story-goal={storyGoal?.kind}>
         <GameIcon name={storyGoal && !forResearch ? 'build' : 'research'} size={20} />
-        <div><strong>{storyGoal?.name ?? BUILDINGS.research_lab.name}</strong><small>{forResearch
+        <div><strong>{storyGoal?.name ?? BUILDINGS.research_lab.name}</strong><small>{props.returnToPlan ? 'Без новых поставок' : forResearch
           ? `На исследование оставь ${goalCost.credits} кредитов.`
           : `На стройку оставь ${goalCost.ore} руды и ${goalCost.credits} кредитов.`}</small></div>
-        <button type="button" className="miniButton" disabled={locked} onClick={storyGoal ? props.onStoryGoal : props.onLabGoal}>К цели на карте</button>
+        <button type="button" className="miniButton" disabled={locked} onClick={storyGoal ? props.onStoryGoal : props.onLabGoal}>{props.returnToPlan ? 'К плану' : 'К цели на карте'}</button>
       </div>}
       {supplyGoal && <div className="productionSupplyHeading"><GameIcon name="target" size={20} /><div><strong>{supplyGoal.name}</strong><small>{supplyGoal.stageName}</small></div>{props.onSupplyProjects && <button type="button" className="miniButton" disabled={locked} onClick={props.onSupplyProjects}>К поставкам</button>}</div>}
       {supplyGoal?.completed ? <p>Проект завершён.</p>
